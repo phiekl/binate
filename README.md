@@ -6,10 +6,13 @@ SPDX-License-Identifier: MIT
 
 # binate
 
-binate compares two directory trees side by side in the terminal, two git
-revisions, or a revision and the work tree. It highlights differences in file
-contents and metadata, and opens text files in a diff view to inspect them line
-by line.
+binate compares directory trees side by side in the terminal. Either side can
+be a directory on disk, a git revision, the git index or work tree, or a tar or
+zip archive. It highlights differences in file contents and metadata and shows
+text changes line by line.
+
+Open a subdirectory or nested archive as a comparison of its own, follow a file
+through its git history, or enable extraction to copy selected entries to disk.
 
 ## Features
 
@@ -65,8 +68,8 @@ contents. Two revisions of Linux compare in about 0.2 seconds.
 
 Give `.` on either side to compare a revision with the work tree on disk.
 The right side defaults to the work tree, and the left defaults to `HEAD`.
-Binate starts at the repository's top and includes tracked files and untracked
-files that Git's ignore rules allow. Each of them shows its status, as
+binate starts at the repository's top and includes tracked files and untracked
+files that git's ignore rules allow. Each of them shows its status, as
 `git status --short` does, with `A`, `M`, `D` and `??` telling what is staged,
 what isn't and what is untracked.
 
@@ -106,15 +109,21 @@ on either side or both, and `Esc` to go back. An archive inside an archive opens
 the same way, and a release tarball's versioned top directory can be compared
 with the other release's directly.
 
+Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to enable extraction. Press `x`
+in the tree or choose **Extract** from the Actions popup (`a`) to copy entries
+from an archive, a git revision or a directory. Each session writes its output
+to its own subdirectory, under a directory named for the two sides.
+
 ### Read-only, escaped output and Landlock sandbox
 
-binate never changes files itself. Press `e` to open a file in your editor.
-Control characters, bidi overrides and invisible characters in names and
-contents are shown escaped, never sent to the terminal. Landlock prevents the
-process that reads files from writing files or running programs, and restricts
-some network access. With `-g`, it also prevents reads outside the repository.
-A seccomp filter keeps that process from typing into the terminal as if from
-the keyboard, which Landlock doesn't cover.
+binate never changes files itself, except to extract entries into a directory
+you name. Press `e` to open a file in your editor. Control characters, bidi
+overrides and invisible characters in names and contents are shown escaped,
+never sent to the terminal. Landlock prevents the process that reads files from
+writing files elsewhere or running programs, and restricts network access.
+With `-g`, it also prevents reads outside the repository. A seccomp filter
+keeps that process from typing into the terminal as if from the keyboard, which
+Landlock doesn't cover.
 
 ### Editor and terminal integration
 
@@ -241,7 +250,7 @@ manager or run `go install github.com/cpuguy83/go-md2man/v2@v2.0.7`.
 Read the results with `man -l build/man/binate.1` and
 `man -l build/man/binate-manual.7`. A page's
 footer date defaults to the last commit date of its Markdown source. Set
-`MAN_DATE=YYYY-MM-DD` when building without Git metadata.
+`MAN_DATE=YYYY-MM-DD` when building without git metadata.
 
 binate has no TUI library: the terminal layer is written on `golang.org/x/term`
 and `golang.org/x/sys`. `go-landlock` provides the sandbox. For archive

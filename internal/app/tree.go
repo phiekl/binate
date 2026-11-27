@@ -62,6 +62,10 @@ type TreeScreen struct {
 	commit *commitPicker
 	// opener is the popup choosing which sides to open.
 	opener *view.SidePopup
+	// extractor is the popup choosing which sides to extract, and
+	// extracting the Extract box, asking where to and extracting.
+	extractor  *view.SidePopup
+	extracting *extraction
 	// within are where the sides are in those given, as directories
 	// opened, for editing to name their files from there.
 	within [2]string
@@ -239,6 +243,7 @@ func (t *TreeScreen) Rescan() {
 // Tick refreshes the screen while scanning, and starts rechecks queued
 // while another ran.
 func (t *TreeScreen) Tick() time.Duration {
+	extracting := t.extractTick()
 	if t.recheckDone != nil {
 		select {
 		case <-t.recheckDone:
@@ -249,7 +254,7 @@ func (t *TreeScreen) Tick() time.Duration {
 		}
 	}
 	if t.scan.Done() {
-		if t.actionRunning() {
+		if t.actionRunning() || extracting {
 			return actionRefresh
 		}
 		return -1
@@ -289,6 +294,12 @@ func (t *TreeScreen) Draw(s *term.Screen) {
 	}
 	if t.opener != nil {
 		t.opener.Draw(s, t.styles)
+	}
+	if t.extractor != nil {
+		t.extractor.Draw(s, t.styles)
+	}
+	if t.extracting != nil {
+		t.extracting.box.Draw(s, t.styles)
 	}
 	if t.compare != nil {
 		t.compare.Draw(s, t.styles)
@@ -490,6 +501,16 @@ func (t *TreeScreen) Key(k term.Key) bool {
 		if !t.openerKey(k) {
 			t.opener = nil
 		}
+		return true
+	case t.extractor != nil:
+		t.scan.Lock()
+		defer t.scan.Unlock()
+		if !t.extractorKey(k) {
+			t.extractor = nil
+		}
+		return true
+	case t.extracting != nil:
+		t.extractKey(k)
 		return true
 	case t.help != nil:
 		return helpKey(&t.help, t.last, k)
@@ -693,6 +714,8 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 		t.openActions()
 	case k == term.Rune('o'):
 		t.startOpen()
+	case k == term.Rune('x'):
+		t.startExtract(t.model.SelectedNode())
 	case k.Code == term.KeyEsc:
 		// Esc closes an action's result first, then ends a search, then
 		// clears the filter, then goes back.
@@ -796,6 +819,16 @@ func (t *TreeScreen) filterKey(k term.Key) bool {
 		}
 	case k.Code == term.KeyTab:
 		f.DiffsOnly = !f.DiffsOnly
+	default:
+		return editKey(f, k)
+	}
+	return true
+}
+
+// editKey edits the text of bar f for k, as bash's line editing does,
+// and reports whether k means something there.
+func editKey(f *view.FilterBar, k term.Key) bool {
+	switch {
 	case k.Code == term.KeyLeft || k == term.Ctrl('b'):
 		f.Cursor = max(f.Cursor-1, 0)
 	case k.Code == term.KeyRight || k == term.Ctrl('f'):

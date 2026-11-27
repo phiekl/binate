@@ -205,6 +205,23 @@ waits for it.
   and the titles show them. As `imaginate`, without prefixes, that directory
   compares the same as its tree. A path naming nothing, or a file that is no
   archive, fails in the popup, and a missing archive before the screen opens.
+- **Extracting:** the Actions popup extracts both versions of a directory,
+  one from a tar archive and one from disk, using the proposed names and
+  preserving modes, times and a symlink. Extracting again prompts before
+  replacing either destination. A path outside the session directory
+  produces an error. In git mode, `x` extracts a directory from a revision,
+  and the comparison directory is named for the revisions. The status bar
+  explains how to enable extraction when it is disabled, including when an
+  empty `--extract-dir` overrides `BINATE_EXTRACT_DIR`. An unused session
+  leaves no output. The summary lists an unreadable file and its error.
+- **Extract directories:** side names use the last path component, encoding
+  bytes with `=` and truncating between escapes. Tests cover cleaned archive
+  selectors with literal colons, descriptor names such as `fd:N`, and
+  `worktree`, `index` and `null`. Session directories use private permissions
+  and millisecond timestamps. A collision advances the timestamp. Tests cover
+  symlink refusal, removal of empty directories, and rejection of a regular file
+  as the extract directory. Startup retries if another session removes the
+  comparison directory after it has been opened.
 
 ## Package tests
 
@@ -473,6 +490,14 @@ waits for it.
   including the length cap and escapes inside changes. Fuzzing checks that every
   line is shown once, in order, and that the unchanged parts of two lines are
   the same.
+- **view, Extract box:** tests cover labels, dividers, the name field and its
+  cursor, wrapped paths, key styles and rendering without colour. Progress
+  shows the current file and byte count. The summary shows per-side results,
+  totals and elapsed time. The box counts read errors during extraction and in
+  the summary, where it lists the first five and counts the rest. On an 80 by
+  12 screen, the box shortens a long source path to make room for the name
+  field or overwrite warning. Editing preserves invalid UTF-8 bytes and
+  displays them as escapes.
 - **view:** the tree as drawn into the cell buffer, escaped names and their
   highlight in and out of the selection, filter results and the filter and
   search bars' labels, colour and cursor, the status bar naming the applied
@@ -515,13 +540,44 @@ waits for it.
   the texts are reloaded.
 - **colors:** `BINATE_COLORS` with every key, 256-colour and truecolour values,
   unknown keys, values with other characters, empty values, and `NO_COLOR`.
-- **landlock:** the restrictions themselves, and binate's policy, each in a
-  re-executed test process that restricts itself and tries one thing. Under the
-  policy, listing and reading beneath a compared directory work, also when it
-  is given through a symlink to another directory. Writing, creating, reading
-  outside the inputs, running a program and signalling the parent are
-  denied. ABI reporting tests cover the errata downgrade, the build's
-  minimum, ABI 10 and 11, and the cap on newer kernels.
+- **landlock:** each test process applies a policy and tries one operation.
+  The tests cover reading and listing a compared directory, including one
+  reached through a symlink. A write rule on an open directory descriptor
+  allows creating, writing, listing and removing entries, and renaming
+  entries within the same parent directory. The tests check that reads
+  require a read rule and writes require a write rule. They also cover
+  restrictions on executing programs and signalling the parent. ABI
+  reporting tests cover the errata downgrade, the build's minimum, ABI 10
+  and 11, and the cap on newer kernels.
+- **extract:** tests cover path cleaning and rejection of destinations outside
+  the session directory or through a symlink. Directory extraction copies
+  files, directories and symlinks, skips a FIFO, and preserves times and
+  permissions subject to the umask, without setuid, setgid and sticky. Disk
+  entries keep their actual permissions when the comparison reports Git
+  modes. The tests cover replacing entries of different types and
+  directories with restrictive modes, with no temporary entries left over.
+  The session directory is skipped during recursion and rejected as a
+  source, along with its contents, including when reached through a symlink.
+  Unreadable files are skipped and unreadable directories are copied empty
+  with their mode. The size estimate counts files with readable metadata
+  and skips the contents of unreadable directories. A single unreadable file
+  leaves its previous destination intact and creates no parent directories.
+  Partial reads leave no file or byte count in the result. Cancellation or
+  a write error preserves the previous destination and removes partial
+  output and newly created parent directories. A duplicate name produces
+  one error naming the failing entry. Timestamps in 1600 and 2300 are
+  preserved on file systems that support them.
+- **app extracting:** the Extract box prompts for a destination, shows
+  progress while a read waits, and shows a summary until a key closes it.
+  Long paths and names wrap. Esc cancels extraction and removes its output.
+  Cancelling during the right side also removes the left side's output and
+  prunes newly created parent directories. The box rejects destinations that
+  coincide or contain one another. A write failure on the right leaves the
+  completed left side in place and shows its destination. On exit, the app
+  waits for cancellation and cleanup. The app skips a source inside the
+  session directory, or explains why extraction is unavailable when there
+  is no other side. Accepting the proposed name preserves invalid UTF-8
+  bytes in a filename.
 - **seccomp:** the filter, in a re-executed test process that installs it,
   refusing TIOCSTI and TIOCLINUX, also with bits set above the request's 32 and
   on a thread started before it, while other requests still reach the kernel,

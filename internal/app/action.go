@@ -192,7 +192,10 @@ func (t *TreeScreen) openActions() {
 		a := &actions[i]
 		rows[i] = view.ActionRow{Key: a.key, Name: a.name, What: a.what, Why: a.why(n)}
 	}
-	// In git mode, the commit actions follow.
+	// Extracting follows, and in git mode, the commit actions.
+	row := extractRow
+	row.Why = t.whyNotExtract(n)
+	rows = append(rows, row)
 	if hasCommits(t.roots[0], t.roots[1]) {
 		var ckey changeKey
 		if n != nil {
@@ -212,7 +215,11 @@ func (t *TreeScreen) actionKey(k term.Key) {
 	case k.Code == term.KeyEnter || k.Code == term.KeyRune && !k.Alt && p.SelectKey(k.Rune):
 		t.actions = nil
 		n := t.model.SelectedNode()
-		if i := p.Row() - len(actions); i >= 0 {
+		if p.Row() == len(actions) {
+			t.startExtract(n)
+			return
+		}
+		if i := p.Row() - len(actions) - 1; i >= 0 {
 			if why := p.Rows[p.Row()].Why; why != "" || n == nil {
 				t.message = cmp.Or(why, "nothing is selected")
 				return

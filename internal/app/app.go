@@ -20,6 +20,7 @@ import (
 
 	"pxy.se/go/binate/internal/cli"
 	"pxy.se/go/binate/internal/colors"
+	"pxy.se/go/binate/internal/extract"
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/stat"
 	"pxy.se/go/binate/internal/supervise"
@@ -63,6 +64,11 @@ type App struct {
 	// OpenArchive, if set, reads a file opened in the tree as an archive,
 	// and archives keeps those read, to open again without reading them.
 	OpenArchive ArchiveOpener
+	// Extract, if set, is the directory extractions go to, as allowed,
+	// and stopExtract, while one runs, stops it, removing what it wrote,
+	// and waits for it, for Run to end without leaving it half written.
+	Extract     *extract.Dir
+	stopExtract func()
 	archives    map[archiveKey]source.Root
 	// Styles draw the quit prompt.
 	Styles colors.Styles
@@ -123,8 +129,10 @@ func (a *App) Leave() error {
 }
 
 // Run runs the loop until the screen quits or a signal ends it, and returns
-// the exit status. The terminal must be entered.
+// the exit status, once an extraction running is stopped. The terminal
+// must be entered.
 func (a *App) Run() (code int) {
+	defer a.stopRunning()
 	signals := make(chan os.Signal, 8)
 	pending := make(chan os.Signal, 64)
 	signal.Notify(signals, syscall.SIGWINCH, syscall.SIGTERM, syscall.SIGHUP)
@@ -174,6 +182,15 @@ func (a *App) Run() (code int) {
 		}
 	}
 	return a.exitCode
+}
+
+// stopRunning stops an extraction running, if any, removing what it
+// wrote, as Run ends.
+func (a *App) stopRunning() {
+	if a.stopExtract != nil {
+		a.stopExtract()
+		a.stopExtract = nil
+	}
 }
 
 func (a *App) resize() {

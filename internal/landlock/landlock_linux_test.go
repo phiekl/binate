@@ -166,6 +166,41 @@ var childActions = map[string]func(target string) error{
 		return readData(filepath.Join(target, "outside"))
 	},
 
+	// Writes on target/root/sub, by a descriptor, as extractions are.
+	"policy-writes-create": func(target string) error {
+		mustRestrictPolicy(writesPolicy(target))
+		sub := filepath.Join(target, "root", "sub")
+		if err := os.WriteFile(filepath.Join(sub, "created"), []byte("x"), 0o600); err != nil {
+			return err
+		}
+		if err := os.Mkdir(filepath.Join(sub, "dir"), 0o700); err != nil {
+			return err
+		}
+		if err := os.Symlink("file", filepath.Join(sub, "link")); err != nil {
+			return err
+		}
+		// Renamed in its directory, as an entry written under a
+		// temporary name is put in place.
+		if err := os.Rename(filepath.Join(sub, "dir"), filepath.Join(sub, "moved")); err != nil {
+			return err
+		}
+		if err := os.Rename(filepath.Join(sub, "link"), filepath.Join(sub, "created")); err != nil {
+			return err
+		}
+		if _, err := os.ReadDir(sub); err != nil {
+			return err
+		}
+		return os.Remove(filepath.Join(sub, "new"))
+	},
+	"policy-writes-read": func(target string) error {
+		mustRestrictPolicy(writesPolicy(target))
+		return readData(filepath.Join(target, "root", "sub", "file"))
+	},
+	"policy-writes-outside": func(target string) error {
+		mustRestrictPolicy(writesPolicy(target))
+		return os.WriteFile(filepath.Join(target, "root", "created"), []byte("x"), 0o600)
+	},
+
 	// A root through a symlink elsewhere: target/links/dir.
 	"policy-dir-symlink": func(target string) error {
 		mustRestrictPolicy(Policy{Dirs: []string{filepath.Join(target, "links", "dir")}})
@@ -286,6 +321,16 @@ func runChildAction(action, target string) int {
 	}
 	fmt.Println("ok")
 	return 0
+}
+
+// writesPolicy returns a policy of writes in target/root/sub, named by a
+// descriptor open on it, as the child's extract directory is.
+func writesPolicy(target string) Policy {
+	f, err := os.Open(filepath.Join(target, "root", "sub"))
+	if err != nil {
+		childFatal("opening: %v", err)
+	}
+	return Policy{Writes: []string{fmt.Sprintf("/proc/self/fd/%d", f.Fd())}}
 }
 
 func mustRestrictPolicy(p Policy) {
@@ -462,7 +507,7 @@ func TestPolicyAllows(t *testing.T) {
 	requireLandlock(t)
 
 	for _, action := range []string{
-		"policy-dir-read", "policy-dir-symlink",
+		"policy-dir-read", "policy-dir-symlink", "policy-writes-create",
 	} {
 		t.Run(action, func(t *testing.T) {
 			if got := runChild(t, action, policyTarget(t)); got != "ok" {
@@ -477,7 +522,7 @@ func TestPolicyDenies(t *testing.T) {
 
 	for _, action := range []string{
 		"policy-dir-write", "policy-dir-create", "policy-dir-outside",
-		"policy-exec",
+		"policy-writes-read", "policy-writes-outside", "policy-exec",
 	} {
 		t.Run(action, func(t *testing.T) {
 			assertDenied(t, action, policyTarget(t))

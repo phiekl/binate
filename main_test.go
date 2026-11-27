@@ -69,7 +69,7 @@ func binate(t *testing.T, args ...string) *exec.Cmd {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(exe, args...)
-	cmd.Env = append(os.Environ(), asBinateEnv+"=1", "NO_COLOR=", "BINATE_COLORS=", "VISUAL=", "EDITOR=")
+	cmd.Env = append(os.Environ(), asBinateEnv+"=1", "NO_COLOR=", "BINATE_COLORS=", "VISUAL=", "EDITOR=", extractDirEnv+"=")
 	return cmd
 }
 
@@ -311,9 +311,9 @@ func TestGitName(t *testing.T) {
 	help := s.Help(80)
 	for _, want := range []string{
 		"usage: agitate [option]... [left [right]]",
-		"left [dir@]rev, . (work tree) or : (index) (default \"HEAD\")",
-		"right [dir@]rev, . (work tree) or : (index) (default \".\")",
-		"-C, --directory   find the repository",
+		"left [dir@]rev, . (work tree), : (index) (default \"HEAD\")",
+		"right [dir@]rev, . (work tree), : (index) (default \".\")",
+		"-C, --directory     find the repository",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("agitate's help without %q:\n%s", want, help)
@@ -346,7 +346,7 @@ func TestArchivesName(t *testing.T) {
 	help := s.Help(80)
 	for _, want := range []string{
 		"usage: imaginate [option]... left right",
-		"left            left archive, dir, tar:file, zip:file or git:dir@rev",
+		"left                left archive, dir, tar:file, zip:file or git:dir@rev",
 		"--quick",
 	} {
 		if !strings.Contains(help, want) {

@@ -18,10 +18,11 @@ imaginate [options] left right
 **binate** shows two directory trees side by side and marks their differences.
 Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
-automatically. **binate** never changes files itself. **e** opens eligible
-files in your editor. Scanning, comparing and drawing run in a child process.
-Where available, Landlock restricts it from writing and running programs,
-within the kernel's limits.
+automatically. Extraction is off unless enabled, and writes to a directory for
+the session. **e** opens eligible files in your editor. Scanning, comparing and
+drawing run in a child process. Where available, Landlock restricts the child's
+writes to the session directory and prevents it from running programs, within
+the kernel's limits.
 
 Without **-g**, either input can be a directory, **/dev/null** for an empty
 tree, or one of the following.
@@ -68,6 +69,10 @@ See [**binate-manual**(7)](manual.md) for the full reference.
   repository, as **git diff --cached** does.
 - **-C**, **--directory** *directory*: With **-g**, find the repository from
   *directory*, as **git -C** does.
+- **-X**, **--extract-dir** *directory*: Enable extraction with **x** or from
+  the Actions popup. Each session gets a subdirectory of *directory* named
+  using the two sides and the start time. Pass an empty value to disable
+  extraction.
 - **-h**, **--help**: Show the options and exit.
 - **-v**, **--verbose**: Write debug messages to stderr, including the Landlock
   ABI in effect. Repeat for more.
@@ -112,11 +117,12 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **Enter**: Open a pair of files in the diff view.
 - **o**: Open the selected directory or archive as a comparison of its own, on
   either side or both. **Esc** goes back.
+- **x**: Extract the selected entry into the extract directory.
 - **F**: Filter by name.
 - **/**: Search names.
 - **c**: Choose what to compare.
-- **a**: Run an action, such as a SHA-256 checksum, or in git mode, showing the
-  commit that last changed an entry.
+- **a**: Open the Actions popup to compute a checksum, extract an entry or,
+  in git mode, inspect the commit that last changed the entry.
 - **r**: Scan again.
 - **e**: Edit the selected file.
 - **Esc**: Close an action's result, end a search, clear a filter, or leave a
@@ -146,6 +152,8 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **NO_COLOR**: If set and not empty, turns colour off.
 - **COLORTERM**, **TERM**: Whether to use truecolour backgrounds.
 - **VISUAL**, **EDITOR**: The editor **e** runs.
+- **BINATE_EXTRACT_DIR**: Default extraction directory. **--extract-dir**
+  overrides this variable, including when passed an empty value.
 - **TMPDIR** sets the directory for temporary archive data. It defaults to
   **/tmp**.
 

@@ -61,6 +61,7 @@ var TreeHelp = []HelpLine{
 	key("previous difference", "N", "Shift+Up"),
 	key("compare the files, or expand a directory", "Enter"),
 	key("open a directory or an archive as a comparison of its own", "o"),
+	key("extract the entry into the extract directory", "x"),
 	key("filter by name (switch mode with Tab)", "F"),
 	key("search the names", "/"),
 	key("switch between regex and literal text in the bar", "Ctrl+r"),

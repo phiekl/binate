@@ -91,3 +91,16 @@ func NewOpenPopup(home, left, right string) *SidePopup {
 	p.sides = slices.Insert(p.sides, 0, BothSides)
 	return p
 }
+
+// ExtractTitle is the Extract popup's title.
+const ExtractTitle = "Select sides to extract"
+
+// NewExtractPopup returns the popup asking which of the entries at the
+// paths left and right, with home shown as ~, to extract: both, its row
+// first and selected, or either.
+func NewExtractPopup(home, left, right string) *SidePopup {
+	p := NewSidePopup(ExtractTitle, display.Name(HomePath(left, home)), display.Name(HomePath(right, home)), [2]string{})
+	p.Lines = slices.Insert(p.Lines, 2, HelpLine{Keys: []string{"x"}, Text: "both sides"})
+	p.sides = slices.Insert(p.sides, 0, BothSides)
+	return p
+}

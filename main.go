@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -59,11 +60,14 @@ type options struct {
 	// directory is where the repository of --git is found from.
 	directory string
 	excludes  []string
-	context   int
-	verbose   int
-	version   bool
-	left      string
-	right     string
+	// extractDir is where extractions may go, in a directory of the
+	// session's (see makeSessionDir), or "" if nowhere.
+	extractDir string
+	context    int
+	verbose    int
+	version    bool
+	left       string
+	right      string
 }
 
 // gitName is the name, as of a symlink to binate, run by which it compares
@@ -99,8 +103,8 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 	sides, directory := "%s dir, git:dir@rev, "+archiveUsage()+"-g rev, . or :", "with --git, find the repository from directory, as git -C"
 	cached := "with --git, compare left, or HEAD, with the index"
 	if gitOnly {
-		sides, directory = "%s [dir@]rev, . (work tree) or : (index)", "find the repository from directory, as git -C"
-		cached = "compare left, or HEAD, with the index, as git diff --cached"
+		sides, directory = "%s [dir@]rev, . (work tree), : (index)", "find the repository from directory, as git -C"
+		cached = "compare left or HEAD with the index, as git diff --cached"
 	}
 	if o.archives {
 		forms := []string{"%s archive", "dir"}
@@ -123,6 +127,7 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 		o.excludes = append(o.excludes, p)
 	})
 	s.String(&contextLines, "unified", "U", "3", "context lines around changes")
+	s.String(&o.extractDir, "extract-dir", "X", "", "allow extracting into dir")
 	s.DenyEmpty("left")
 	s.DenyEmpty("right")
 	if gitOnly {
@@ -256,6 +261,20 @@ func runParent() int {
 		return fail("reading the terminal settings: %v", err)
 	}
 	p := &parent{log: log, saved: saved, editor: editor}
+	// An empty --extract-dir turns extracting off, whatever the
+	// environment says.
+	dir := o.extractDir
+	if !set.Given("extract-dir") {
+		dir = os.Getenv(extractDirEnv)
+	}
+	if dir != "" {
+		session, err := makeSessionDir(dir, sideName(o.left, in.left, o.git), sideName(o.right, in.right, o.git), time.Now)
+		if err != nil {
+			return fail("%v", err)
+		}
+		defer session.remove(dir)
+		p.session = session
+	}
 	return p.run(in)
 }
 
@@ -264,6 +283,8 @@ type parent struct {
 	log    *slog.Logger
 	saved  *term.State
 	editor []string
+	// session is the directory of extractions, if allowed.
+	session *sessionDir
 
 	mu     sync.Mutex
 	screen bool // the child holds the terminal
@@ -304,8 +325,19 @@ func (p *parent) run(in inputs) int {
 	if err != nil {
 		return fail("passing the socket: %v", err)
 	}
+	extractFD := -1
+	if p.session != nil {
+		// A copy, as the files passed are closed once the child starts.
+		dup, err := unix.FcntlInt(p.session.f.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		if err != nil {
+			return fail("passing the extract directory: %v", err)
+		}
+		if extractFD, err = files.add(os.NewFile(uintptr(dup), "extract")); err != nil {
+			return fail("passing the extract directory: %v", err)
+		}
+	}
 	cmd.ExtraFiles = files.files
-	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d,%s", childEnv, sockFD, in.encode()))
+	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d,%d,%s", childEnv, sockFD, extractFD, in.encode()))
 
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)

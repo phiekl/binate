@@ -18,7 +18,16 @@ import (
 // entry.
 type Policy struct {
 	Dirs []string
+	// Writes are the directories it may create entries in, and write,
+	// replace and remove them, and list, but not read files in: those
+	// of extractions. Each is placed as given, not resolved.
+	Writes []string
 }
+
+// writeAccess is what a rule of Policy.Writes allows.
+const writeAccess = llsyscall.AccessFSReadDir | llsyscall.AccessFSWriteFile |
+	llsyscall.AccessFSMakeReg | llsyscall.AccessFSMakeDir | llsyscall.AccessFSMakeSym |
+	llsyscall.AccessFSRemoveFile | llsyscall.AccessFSRemoveDir
 
 // Rules returns the rules of p, placed on resolved paths, since Landlock
 // decides access by where a file really is: a directory given through a
@@ -33,6 +42,9 @@ func (p Policy) Rules() ([]golandlock.Rule, error) {
 		}
 		rules = append(rules, golandlock.PathAccess(
 			llsyscall.AccessFSReadFile|llsyscall.AccessFSReadDir, resolved))
+	}
+	for _, dir := range p.Writes {
+		rules = append(rules, golandlock.PathAccess(writeAccess, dir))
 	}
 	return rules, nil
 }

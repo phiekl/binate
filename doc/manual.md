@@ -18,8 +18,8 @@ imaginate [options] left right
 **binate** shows two directory trees side by side and marks their differences.
 Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
-automatically. **binate** never changes files itself. **e** opens eligible
-files in your editor.
+automatically. Extraction is off unless enabled, and writes to a directory for
+the session. **e** opens eligible files in your editor.
 
 It is Linux-only, needs /proc mounted to open files, and needs a terminal: if
 stdin or stdout is not a terminal, it exits with an error before drawing
@@ -161,6 +161,11 @@ next arguments are *left* and *right* even if they start with a dash.
   *directory* instead of the current directory, as **git -C** does: revisions'
   paths starting with **./** or **../** and other repositories' relative
   directories are relative to it.
+
+- **-X**, **--extract-dir** *directory*: Enable extraction into a session
+  subdirectory of an existing *directory*. If you omit the option, **binate**
+  uses **BINATE_EXTRACT_DIR**. Pass an empty value to disable extraction even
+  when the variable is set. See [Extracting](#extracting).
 
 - **-h**, **--help**: Show the options and exit.
 
@@ -868,6 +873,9 @@ selection and expansion by path.
 - **o**: Open the selected directory or archive as a comparison of its own
   (see [Opening](#opening)).
 
+- **x**: Extract the selected entry into the extract directory (see
+  [Extracting](#extracting)).
+
 - **F**: Filter by name (see [Filter](#filter)).
 
 - **/**: Search the names (see [Search](#search)).
@@ -1020,9 +1028,12 @@ on the selected entry, each with its key:
     2  SHA-256  checksum of each side
     3  SHA-384  checksum of each side
     5  SHA-512  checksum of each side
+    x  Extract  copy it into the extract directory
 
-In git mode, the commit actions follow (see [Commits](#commits)), dimmed for an
-entry with no commit on either side:
+**Extract** works like **x** in the tree and is dimmed when extraction is
+disabled (see [Extracting](#extracting)). In git mode, the commit actions
+follow (see [Commits](#commits)). They are dimmed for entries with no commit
+on either side.
 
     m  Commit message  commit that last changed it, as git show
     d  Commit diff     trees before and after that commit
@@ -1202,6 +1213,89 @@ opened on disk can be edited, as in the tree it was opened from, and a file
 edited is compared again in that tree too, as in each it was opened from in
 turn. The header above the boxes still says what the sides given are.
 
+### Extracting
+
+Extraction copies the selected entry from a comparison side into a directory
+you choose. To enable it, point **--extract-dir** or **BINATE_EXTRACT_DIR** at
+an existing directory.
+
+At startup, **binate** creates a session directory under _left_**@**_right_.
+Each side's name comes from the last path component of its argument, with any
+backend prefix removed. The work tree, index and empty side use **worktree**,
+**index** and **null**. For an archive selector such as **a.tar:app**,
+**binate** uses the last component of the cleaned selector, **app** in this
+example. It encodes colons in that component because the session directory is
+created before the archive is read. An archive read directly from
+**/dev/fd/**_N_, as in process substitution, uses **fd:**_N_ when no inner path
+is selected.
+
+Letters, digits and **\_.~%+-** are kept as written. Other bytes are encoded
+as **=** and two hex digits, as **fork@main** becomes **fork=40main**. Each
+side's name is limited to 120 bytes. The colon in **fd:**_N_ stays literal,
+which gives descriptor inputs distinct names from paths. The session directory
+uses the start time to the millisecond, for example **261126.143012.123**.
+If that name is taken, **binate** tries the next millisecond. It creates the
+comparison and session directories with private permissions and refuses
+symlinks at either path. On exit it removes the session directory if empty,
+then removes the comparison directory if empty. Startup retries if another
+session removes the comparison directory. A session can't read what earlier
+sessions extracted, unless it is under an input it is allowed to read (see
+[Landlock](#landlock)).
+
+Press **x** in the tree or choose **Extract** from the Actions popup. If both
+sides have a directory, file or symlink at the selected path, press **x** for
+both, **h** for the left or **l** for the right. The Extract box asks for a
+destination for each chosen side, starting on the left. It shows the source
+path and proposes **left/**_name_ or **right/**_name_, which you can edit with
+the filter bar's editing keys. The proposed name preserves the original
+filename bytes and shows invalid UTF-8 bytes as escapes such as **\xff**.
+Press **Enter** to accept the name or **Esc** to cancel.
+
+Choose a relative path inside the session directory, with no symlink among
+its parent directories. When extracting both sides, choose distinct
+destinations that do not contain one another. If a destination already exists,
+press **y** to confirm replacing it and everything it contains. Press **n**
+or **Esc** to return to editing the name. The box wraps paths and shortens
+the source path when space is tight to make room for the destination and
+overwrite warning.
+
+The box estimates the total size, then shows a progress bar, the bytes copied
+and the current file. **Esc** stops extraction and removes the output from
+that operation, including output already written for the first side and any
+parent directories created for either side. Quitting with **Ctrl+c** or
+receiving a signal that ends **binate** also stops the extraction and removes
+its output. The summary shows each destination, its entry and byte counts, the
+number of entries skipped, the session directory and elapsed time. When both
+sides are extracted, it also shows combined totals. Press any key to close it.
+
+**binate** stages each side next to its destination under a temporary name
+such as **.binate-**_hex_. It moves the result into place once copying for
+that side finishes. If the copy fails, is cancelled before the move or produces
+no output, the previous destination stays in place. A completed replacement
+discards the previous output, even if you then cancel the second side.
+
+Extraction skips unreadable files and creates unreadable directories empty. If
+the selected file is unreadable, **binate** also removes any parent directories
+it created for that destination. The box counts read errors as they occur. The
+summary shows the count in its title and for each side, and lists the first five
+paths and their errors. A write error stops the extraction and removes the
+partial output for that side. If the other side has already finished, its output
+stays in place, and the **Unable to extract** popup gives its path.
+
+When copying a directory, **binate** extracts files, directories and symlinks
+recursively. It skips devices, FIFOs, sockets and git submodules and shows the
+number skipped. Extracted entries keep their permissions subject to the umask,
+with the setuid, setgid and sticky bits cleared. Work tree entries use the
+permissions of their files, not git's modes. An archive entry with no recorded
+mode gets **0644** for a file or **0755** for a directory, subject to the umask.
+Modification times are preserved where the source records them, which git
+doesn't. Extraction does not preserve ownership.
+
+When extracting a directory that contains the session directory, **binate**
+skips the session directory. It also excludes the session directory and its
+contents as extraction sources. If that leaves neither side eligible, the
+status bar explains why.
+
 ## Diff view
 
 The diff view shows two files side by side, each in a box titled with its path
@@ -1279,7 +1373,7 @@ lines, the whole file is shown.
 
 **e** opens the selected entry in the tree view, or the pair shown in the diff
 view, in your editor: **VISUAL**, or else **EDITOR** (see
-[Environment](#environment)). It is the only way **binate** changes a file.
+[Environment](#environment)).
 
 A box like Help, titled **Select side to edit**, lists the paths of the sides
 that can be edited after their keys (home as **~**, shortened in the middle when
@@ -1438,6 +1532,10 @@ escapes unambiguous.
   These are enough for an ordinary command, and keep control characters out of
   the editor's name, which the error popups quote.
 
+- **BINATE_EXTRACT_DIR**: Default extraction directory. **--extract-dir**
+  overrides this variable, including when passed an empty value (see
+  [Extracting](#extracting)).
+
 - **HOME**: Paths under it are shown with **~**.
 
 - **TMPDIR** sets the directory for temporary archive data. It defaults to
@@ -1526,11 +1624,12 @@ plus the signal's number, as the shell reports it.
 ## Process structure
 
 **binate** runs as two processes. The first, the parent, parses the arguments,
-reads **VISUAL** and **EDITOR**, saves the terminal settings and starts the
-second, the child, which does everything else: scanning, comparing and drawing.
-The child runs restricted by Landlock (see [Landlock](#landlock)) and a seccomp
-filter (see [Seccomp](#seccomp)). The parent does not, so it can run your editor
-and stop the job for **Ctrl+z**.
+reads **VISUAL** and **EDITOR**, creates the session directory if extraction is
+enabled, saves the terminal settings and starts the child. The child scans,
+compares and draws the trees, and handles extraction. Landlock and seccomp
+restrict the child (see [Landlock](#landlock) and [Seccomp](#seccomp)). The
+parent is not restricted, which lets it run your editor and stop the job for
+**Ctrl+z**.
 
 Landlock can't be lifted once applied, and every program a restricted process
 starts inherits it. Restricting only some threads doesn't work in Go, which
@@ -1559,8 +1658,14 @@ The child restricts itself with Landlock before it reads any input:
   file over the old one.
 - Rules are placed on resolved paths: a directory given through a symlink gets
   its rule where the symlink leads, since that is where Landlock looks.
-- Nothing may be written, no program run, no TCP connection made or port bound,
-  no UDP port bound or datagram sent, and no process outside the child
+- If extraction is enabled, the child may create, write, list and remove
+  entries under the session directory, and rename entries within the same
+  parent directory. Reading those files requires a separate read rule,
+  such as one covering a compared directory that contains them. The parent
+  creates the session directory and passes the child an open descriptor,
+  which Landlock uses to identify the directory.
+- Nothing else may be written, no program run, no TCP connection made or port
+  bound, no UDP port bound or datagram sent, and no process outside the child
   signalled, nor an abstract unix socket outside it reached, as far as the
   kernel's Landlock ABI restricts each (see below).
 - **/etc/passwd** and **/etc/group**, which name the owners in the panels, are

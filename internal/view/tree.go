@@ -10,6 +10,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/display"
@@ -587,14 +588,53 @@ func (v *TreeView) drawFilterBar(s *term.Screen, y int, f *FilterBar) {
 	s.Fill(0, y, s.W, style)
 	label := barLabel(f.Search, f.DiffsOnly, f.Literal, f.Valid(), false) + ":"
 	x := 1 + s.Label(1, y, len(label), label, style.With(term.Bold)) + 1
-	room := max(s.W-x-1, 1)
-	// Each rune of the query as shown, so the cursor can be placed.
+	drawInput(s, x, y, max(s.W-x-1, 1), f.Query, f.Cursor, style, esc)
+}
+
+// rawByte is where the runes standing for the bytes of invalid UTF-8 in
+// text to edit start, as U+DCFF for 0xff. Never a character, being a low
+// surrogate, it is never typed either.
+const rawByte = 0xdc00
+
+// EditRunes returns s as runes to edit, as a name a box offers, each byte
+// of invalid UTF-8 a rune of its own (see rawByte), which EditText turns
+// back into the byte, where converting it would replace it by U+FFFD.
+func EditRunes(s string) []rune {
+	var rs []rune
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			r = rawByte + rune(s[0])
+		}
+		rs = append(rs, r)
+		s = s[n:]
+	}
+	return rs
+}
+
+// EditText returns the text rs edited holds, as EditRunes made them.
+func EditText(rs []rune) string {
+	var b strings.Builder
+	for _, r := range rs {
+		if r >= rawByte+0x80 && r <= rawByte+0xff {
+			b.WriteByte(byte(r - rawByte))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// drawInput draws text being edited at x, y, room wide, scrolled for the
+// cursor, at rune cursor, to stay shown, and places the cursor.
+func drawInput(s *term.Screen, x, y, room int, query []rune, cursor int, style, esc term.Style) {
+	// Each rune of the text as shown, so the cursor can be placed.
 	var glyphs [][]display.Glyph
-	for _, r := range f.Query {
-		glyphs = append(glyphs, display.Name(string(r)))
+	for _, r := range query {
+		glyphs = append(glyphs, display.Name(EditText([]rune{r})))
 	}
 	cursorCol := 0
-	for _, g := range glyphs[:f.Cursor] {
+	for _, g := range glyphs[:cursor] {
 		cursorCol += display.Width(g)
 	}
 	// Scroll so the cursor stays shown.

@@ -26,6 +26,7 @@ import (
 	"pxy.se/go/binate/internal/app"
 	"pxy.se/go/binate/internal/cli"
 	"pxy.se/go/binate/internal/colors"
+	"pxy.se/go/binate/internal/extract"
 	"pxy.se/go/binate/internal/files"
 	"pxy.se/go/binate/internal/formats/archive"
 	"pxy.se/go/binate/internal/git"
@@ -42,18 +43,23 @@ import (
 // childSpec is what the parent passes in childEnv: the socket's file
 // descriptor and the kinds of the inputs (see inputs.encode).
 type childSpec struct {
-	sock  int
-	kinds string
+	sock int
+	// extract is the directory of the session's extractions, or -1 if
+	// none is allowed.
+	extract int
+	kinds   string
 }
 
 func parseChildSpec(s string) (childSpec, error) {
 	// The kinds, last, hold commas of their own.
-	sock, kinds, ok := strings.Cut(s, ",")
+	sock, rest, ok1 := strings.Cut(s, ",")
+	extract, kinds, ok2 := strings.Cut(rest, ",")
 	n, err := strconv.Atoi(sock)
-	if !ok || err != nil || n < 3 {
+	e, err2 := strconv.Atoi(extract)
+	if !ok1 || !ok2 || err != nil || err2 != nil || n < 3 || e != -1 && e < 3 {
 		return childSpec{}, fmt.Errorf("invalid %s %q", childEnv, s)
 	}
-	return childSpec{sock: n, kinds: kinds}, nil
+	return childSpec{sock: n, extract: e, kinds: kinds}, nil
 }
 
 // child is the restricted process's setup, before the screen opens.
@@ -90,6 +96,8 @@ type child struct {
 	// fails, as closing its file stops only reading the archive itself.
 	stops [2]chan struct{}
 	read  [2]*archive.Root
+	// extract is the directory of the session's extractions, if allowed.
+	extract *extract.Dir
 }
 
 func runChild(specText string) int {
@@ -117,6 +125,11 @@ func runChild(specText string) int {
 		return fail("%v", err)
 	}
 	c := &child{log: log, opts: o, in: in, client: supervise.NewClient(sock)}
+	if spec.extract >= 0 {
+		if c.extract, err = extractDir(spec.extract); err != nil {
+			return fail("%v", err)
+		}
+	}
 
 	// The terminal's signals reach the whole foreground process group,
 	// this process too. Ctrl+c and Ctrl+\ are keys in raw mode; ignore
@@ -136,6 +149,26 @@ func socketFile(fd int) (*os.File, error) {
 	return os.NewFile(uintptr(fd), "parent"), nil
 }
 
+// extractDir checks that fd is the directory of the session's
+// extractions, from the parent, and returns it.
+func extractDir(fd int) (*extract.Dir, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return nil, errors.New("not started by binate: no extract directory from the parent")
+	}
+	unix.CloseOnExec(fd)
+	name := fmt.Sprintf("/proc/self/fd/%d", fd)
+	path, err := os.Readlink(name)
+	if err != nil {
+		return nil, fmt.Errorf("the extract directory: %w", err)
+	}
+	// Read by setting it, and set back at once, before anything is
+	// created.
+	umask := unix.Umask(0)
+	unix.Umask(umask)
+	return extract.NewDir(os.NewFile(uintptr(fd), path), path, uint32(umask)), nil
+}
+
 // policy returns what the child may read (see doc/manual.md#landlock).
 func (c *child) policy() landlock.Policy {
 	p := c.diskPolicy()
@@ -150,9 +183,13 @@ func (c *child) policy() landlock.Policy {
 	return p
 }
 
-// diskPolicy returns what the child may read of the sides on disk.
+// diskPolicy returns what the child may read of the sides on disk, and
+// where it may write: the directory of the session's extractions.
 func (c *child) diskPolicy() landlock.Policy {
 	var p landlock.Policy
+	if c.extract != nil {
+		p.Writes = append(p.Writes, c.extract.Proc())
+	}
 	for _, side := range c.in.sides() {
 		if side.kind == inputDir {
 			p.Dirs = append(p.Dirs, side.path)
@@ -186,6 +223,7 @@ func (c *child) run() (code int) {
 	}
 	a := app.New(c.log, t, c.client)
 	a.OpenArchive = c.openArchive
+	a.Extract = c.extract
 	if c.in.hasDisk() || c.in.hasWorkTree() {
 		a.Names = stat.LoadNames()
 	}

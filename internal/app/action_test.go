@@ -41,9 +41,10 @@ func TestActions(t *testing.T) {
 		if ts.actions == nil {
 			t.Fatal("a did not open the Actions popup")
 		}
-		// Outside git mode, without the commit actions.
-		if len(ts.actions.Rows) != len(actions) {
-			t.Errorf("%d actions, want %d", len(ts.actions.Rows), len(actions))
+		// Outside git mode, without the commit actions, but with
+		// extracting.
+		if len(ts.actions.Rows) != len(actions)+1 {
+			t.Errorf("%d actions, want %d", len(ts.actions.Rows), len(actions)+1)
 		}
 		ts.Key(term.Rune(key))
 		if ts.actions != nil {
