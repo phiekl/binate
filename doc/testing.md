@@ -15,7 +15,9 @@ staticcheck ./...
 ```
 
 Exercise both Landlock configurations with `make test` and
-`make test TAGS=landlocktsync`. Tests that need Landlock skip on a kernel
+`make test TAGS=landlocktsync`. Both run every test again, never reusing a
+cached result, as one would hide a test that passes only sometimes, or a
+change Go can't see, as of the kernel. Tests that need Landlock skip on a kernel
 without it, and those that make repositories with git skip without git. Use
 `go test -v` to see skips. The tests unset inherited `GIT_` variables first, as
 a Git hook running them sets `GIT_DIR` and `GIT_INDEX_FILE`, which would point

@@ -66,7 +66,7 @@ $(BUILD_DIR)/man/binate-manual.7: doc/manual.md $(MAN_SCRIPTS)
 	$(call man_page,$<,binate-manual,7,Miscellaneous Information Manual)
 
 test:
-	CGO_ENABLED=0 go test $(GOTAGS) ./...
+	CGO_ENABLED=0 go test -count=1 $(GOTAGS) ./...
 
 FUZZTIME ?= 10s
 # Of each input that expands coverage, during which a worker reports nothing,
