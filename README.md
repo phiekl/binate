@@ -98,6 +98,11 @@ binate keeps the archived file contents in an unnamed temporary file in
 `TMPDIR` (default `/tmp`) and uses the metadata the archive records. Run binate
 as `imaginate` to detect archive formats automatically and omit the prefixes.
 
+Press `o` on a directory or an archive to open it as a comparison of its own,
+on either side or both, and `Esc` to go back. An archive inside an archive opens
+the same way, and a release tarball's versioned top directory can be compared
+with the other release's directly.
+
 ### Read-only, escaped output and Landlock sandbox
 
 binate never changes files itself. Press `e` to open a file in your editor.

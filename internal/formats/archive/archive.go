@@ -30,9 +30,9 @@ import (
 )
 
 // Reader reads an archive of one format from r, as a root shown as name,
-// its files' contents written to blob, a new, empty file, which the root
-// then owns, and reports how far it has got to p if set. The archive is
-// read from r as a stream, or through ReaderAt.
+// its files' contents written to blob after what it holds, and reports how
+// far it has got to p if set. The archive is read from r as a stream, or
+// through ReaderAt.
 type Reader func(r io.Reader, blob *os.File, name string, p *Progress) (*Root, error)
 
 // Format is a format of archives: how one is read, and how its start tells
@@ -55,13 +55,21 @@ const DetectLimit = 16 << 20
 type Root struct {
 	name, format string
 	blob         *os.File
-	entries      map[string]*Entry
+	// base is where the root's space in the blob starts, after the roots
+	// read into it before.
+	base    int64
+	entries map[string]*Entry
+	// read tells this read of the archive from others (see ReadID).
+	read *ReadID
+	// prefix is the path in the archive of the directory the root is, as
+	// Sub returns, or "".
+	prefix string
 	// follow reports whether a member is put through a symlink to target
 	// put before it, to the directory it leads to, as extracting does.
 	follow func(target string) bool
 	// off is where the next file's contents go in the blob, and buf what
-	// they are copied through. copied is how much of the blob's start the
-	// archive was copied to (see ReaderAt).
+	// they are copied through. copied is how much of the root's space, from
+	// its start, the archive was copied to (see ReaderAt).
 	off, copied int64
 	buf         []byte
 	// noModes and noOwners are set where some entry records no mode, or
@@ -69,6 +77,8 @@ type Root struct {
 	noModes, noOwners bool
 	// gitModes is set opposite a side of git (see SetGitModes).
 	gitModes bool
+	// stopper is the source given to ReaderAt, if a Stopper.
+	stopper Stopper
 	// keepDirs is set where a directory stays, empty too, in place of an
 	// entry of another type (see KeepDirectories).
 	keepDirs bool
@@ -99,22 +109,34 @@ func (r *Root) Unrecorded() (modes, owners bool) {
 	return r.noModes, r.noOwners
 }
 
+// SizedReaderAt is what can be read from at any offset, of a size, as a
+// file of another archive.
+type SizedReaderAt interface {
+	io.ReaderAt
+	Size() int64
+}
+
 // ReaderAt returns the archive in src to read from at any offset, as a
 // format with its directory at its end is read, and its size: src itself
-// if a regular file, or else src copied to the start of the blob, as a
-// pipe. Files are then stored after it, and Finish frees its space. It
-// must be called before any file is stored, and reports to p, if set, how
-// much of the archive is read, each byte once.
+// if a regular file, or a SizedReaderAt, or else src copied to the start
+// of the root's space in the blob, as a pipe. Files are then stored after
+// it, and Finish frees its space. It must be called before any file is
+// stored, and reports to p, if set, how much of the archive is read, each
+// byte once. A src that is a Stopper is kept for Stopped.
 func (r *Root) ReaderAt(src io.Reader, p *Progress) (io.ReaderAt, int64, error) {
 	if p == nil {
 		p = new(Progress)
 	}
-	if f, ok := src.(*os.File); ok {
+	r.stopper, _ = src.(Stopper)
+	switch f := src.(type) {
+	case *os.File:
 		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
 			return p.CountAt(f), info.Size(), nil
 		}
+	case SizedReaderAt:
+		return p.CountAt(f), f.Size(), nil
 	}
-	w := &blobWriter{w: io.NewOffsetWriter(r.blob, 0)}
+	w := &blobWriter{w: io.NewOffsetWriter(r.blob, r.base)}
 	n, err := io.Copy(w, p.Count(src))
 	switch {
 	case w.err != nil:
@@ -122,8 +144,43 @@ func (r *Root) ReaderAt(src io.Reader, p *Progress) (io.ReaderAt, int64, error) 
 	case err != nil:
 		return nil, 0, err
 	}
-	r.off, r.copied = n, n
-	return io.NewSectionReader(r.blob, 0, n), n, nil
+	r.off, r.copied = r.base+n, n
+	var ra io.ReaderAt = io.NewSectionReader(r.blob, r.base, n)
+	if r.stopper != nil {
+		ra = &stoppedAt{r: ra, s: r.stopper}
+	}
+	return ra, n, nil
+}
+
+// Stopped returns the error of the source given to ReaderAt once it is
+// stopped, if a Stopper, for a format to stop going through its entries,
+// or else nil.
+func (r *Root) Stopped() error {
+	if r.stopper == nil {
+		return nil
+	}
+	return r.stopper.Stopped()
+}
+
+// Stopper is a source that can be stopped, as one whose reading is
+// canceled, once Stopped returns an error. What ReaderAt copies of one
+// fails to be read with that error too, and Root.Stopped returns it.
+type Stopper interface {
+	io.Reader
+	Stopped() error
+}
+
+// stoppedAt reads r until s is stopped.
+type stoppedAt struct {
+	r io.ReaderAt
+	s Stopper
+}
+
+func (s *stoppedAt) ReadAt(b []byte, off int64) (int, error) {
+	if err := s.s.Stopped(); err != nil {
+		return 0, err
+	}
+	return s.r.ReadAt(b, off)
 }
 
 // blobWriter keeps an error writing w, to tell it from one reading.
@@ -141,12 +198,17 @@ func (b *blobWriter) Write(p []byte) (int, error) {
 }
 
 // New returns the root, empty, of an archive of format, as "tar", shown
-// as name, whose files' contents are written to blob, a new, empty file,
-// which the root then owns, and Close closes. A member is put through a
-// symlink put before it if follow reports true for its target (see
-// FollowedByTar), or never if follow is nil.
+// as name, whose files' contents are written to blob, after what it holds
+// of the roots read into it before, which must be finished, and which
+// Close closes. A member is put through a symlink put before it if follow
+// reports true for its target (see FollowedByTar), or never if follow is
+// nil.
 func New(name, format string, blob *os.File, follow func(target string) bool) *Root {
-	r := &Root{name: name, format: format, blob: blob, entries: map[string]*Entry{}, follow: follow}
+	r := &Root{name: name, format: format, blob: blob, entries: map[string]*Entry{}, follow: follow, read: new(ReadID)}
+	if info, err := blob.Stat(); err == nil {
+		r.base = info.Size()
+	}
+	r.off = r.base
 	r.entries[""] = implied()
 	return r
 }
@@ -312,7 +374,8 @@ func (c *counter) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// Close closes the blob, which frees it.
+// Close closes the blob, which frees it, with the space of every root
+// read into it.
 func (r *Root) Close() error {
 	return r.blob.Close()
 }
@@ -683,7 +746,7 @@ func (r *Root) Finish() error {
 	if r.copied > 0 {
 		// The archive copied is no longer needed: its space is freed, where
 		// the file system can, as a hole.
-		_ = unix.Fallocate(int(r.blob.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, 0, r.copied)
+		_ = unix.Fallocate(int(r.blob.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, r.base, r.copied)
 	}
 	r.finish()
 	return nil
@@ -722,12 +785,49 @@ func dirOf(rel string) string {
 }
 
 // Path returns the path of the entry at rel as the archive's name, a
-// colon and rel, or the name for the root.
+// colon and its path in the archive, or the name for the archive's root.
 func (r *Root) Path(rel string) string {
-	if rel == "" {
-		return r.name
+	if full := r.key(rel); full != "" {
+		return r.name + ":" + full
 	}
-	return r.name + ":" + rel
+	return r.name
+}
+
+// key returns the path in the archive of the entry at rel.
+func (r *Root) key(rel string) string {
+	switch {
+	case r.prefix == "":
+		return rel
+	case rel == "":
+		return r.prefix
+	}
+	return r.prefix + "/" + rel
+}
+
+// Sub returns the directory at rel as a root, for source.Subtree,
+// sharing the entries, which it doesn't change.
+func (r *Root) Sub(rel string) (source.Root, error) {
+	e, err := r.lookup("open", rel)
+	if err != nil {
+		return nil, err
+	}
+	if !isDir(e) {
+		return nil, r.pathError("open", rel, unix.ENOTDIR)
+	}
+	sub := *r
+	sub.prefix = r.key(rel)
+	return &sub, nil
+}
+
+// ReadID tells a read of an archive from another, of the same archive
+// too. Its field only keeps two from being the same pointer.
+type ReadID struct{ _ byte }
+
+// ReadID returns what tells this read of the archive from others, the
+// same for the directories Sub returns and copies made of the root, as
+// for a file of it to be told from one of the archive read again.
+func (r *Root) ReadID() *ReadID {
+	return r.read
 }
 
 // Archive names the format, for source.Archive.
@@ -757,7 +857,7 @@ func (r *Root) pathError(op, rel string, err error) error {
 
 // lookup returns the entry at rel.
 func (r *Root) lookup(op, rel string) (*Entry, error) {
-	e, ok := r.entries[rel]
+	e, ok := r.entries[r.key(rel)]
 	switch {
 	case !ok:
 		return nil, r.pathError(op, rel, unix.ENOENT)
@@ -857,5 +957,6 @@ func (fi fileInfo) Sys() any           { return nil }
 var (
 	_ source.Archive  = (*Root)(nil)
 	_ source.Recorder = (*Root)(nil)
+	_ source.Subtree  = (*Root)(nil)
 	_ source.File     = (*file)(nil)
 )

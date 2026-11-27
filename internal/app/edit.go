@@ -110,9 +110,9 @@ func editRestriction(root source.Root) string {
 	return ""
 }
 
-// EditDone is called after the editor exits. An error editing has been
-// shown in the error popup by then.
-type EditDone func()
+// EditDone is called after the editor exits, with the side edited, 0 for
+// the left. An error editing has been shown in the error popup by then.
+type EditDone func(side int)
 
 // editor is an edit in progress: the popup, then the request.
 type editor struct {
@@ -199,6 +199,6 @@ func (e *editor) run(i int) {
 		e.app.ShowError(editFailed, errorTexts(err)...)
 	}
 	if e.done != nil {
-		e.done()
+		e.done(i)
 	}
 }

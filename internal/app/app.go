@@ -20,6 +20,7 @@ import (
 
 	"pxy.se/go/binate/internal/cli"
 	"pxy.se/go/binate/internal/colors"
+	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/stat"
 	"pxy.se/go/binate/internal/supervise"
 	"pxy.se/go/binate/internal/term"
@@ -59,6 +60,10 @@ type App struct {
 	// Names names the owners in the panels. They must be read before the
 	// process is restricted.
 	Names *stat.Names
+	// OpenArchive, if set, reads a file opened in the tree as an archive,
+	// and archives keeps those read, to open again without reading them.
+	OpenArchive ArchiveOpener
+	archives    map[archiveKey]source.Root
 	// Styles draw the quit prompt.
 	Styles colors.Styles
 	// Header, unless IsZero, as when a side's Path is set, is shown in a

@@ -173,6 +173,19 @@ waits for it.
   archive before opening the second FIFO. Garbage, zero-byte files,
   `/dev/zero` and `-g` are rejected before the screen opens. Garbage from
   a pipe produces an error popup.
+- **Opening:** `o` opens a gzipped tar archive inside a zip archive, read as
+  a stream, and then a zip archive inside it, read where it is stored, each
+  on the left alone opposite a directory, and Esc goes back from each. A file
+  that is no archive says so in a popup, and closing it shows the tree again.
+  In git mode, archives in two revisions open on both sides through the
+  popup, and a directory opens on one side, compared with the other side's
+  whole tree. A zip archive stopped while a file is read, which the zip
+  reader keeps as damaged, fails all the same, and its side's temporary file
+  is truncated back to what it held. One stopped while its first file is read
+  fails without going on to the second, and one read as a pipe, stopped once
+  it is copied, fails before any entry is read from the copy. /dev/null has a
+  temporary file for an archive opened in its place, as in a commit's trees,
+  and a side without one fails to open one instead of opening nothing.
 
 ## Package tests
 
@@ -219,7 +232,9 @@ waits for it.
   a device or a symlink put in its place, but for the root given through a
   symlink. A regular file is opened as it was checked, though a device took its
   path since. A disk side opposite git has the modes Git records, for each type,
-  in what is compared and what the panels show.
+  in what is compared and what the panels show. A directory of a disk side, as
+  one opened, is on disk at its path and keeps the modes git records, also
+  compared as git. A symlink in place of one is refused.
 - **git:** reading a repository as git reads it, compared, where git is
   installed, with what git itself reads in repositories made for each test:
   loose objects, in SHA-1 and SHA-256, checked for their header, size and zlib
@@ -235,7 +250,11 @@ waits for it.
   resolving revisions, ambiguous abbreviations included, and paths ending in a
   slash, `.` or `..` only as trees, as git rev-parse does. Fuzzing checks that
   parsing trees and loose objects' headers, deltas, pack entries' headers and
-  indexes, and configuration and revisions never panics.
+  indexes, and configuration and revisions never panics. A directory of a
+  commit's tree, the index or the work tree, as one opened, holds what is
+  below it, named as in the whole, with the same history, statuses, content
+  IDs and repository paths, reloads as itself, and compares as it does in the
+  whole. Only a directory opens.
 - **git work tree:** path visibility checked against Git across index versions
   and hash formats, nested and global ignore rules, tracked paths in ignored
   directories, unsupported indexes, rescans, and symlink confinement. Each
@@ -283,6 +302,12 @@ waits for it.
   A regular archive file is read directly. A pipe is copied into the
   temporary file, and the copy's space can be freed after reading. Progress
   counts distinct bytes, including for overlapping or out-of-order reads.
+  A source read at any offset, as a file of another archive, is read
+  directly too. A root read into a temporary file after another stores its
+  files, and copies its archive, after the other's, frees the copy without
+  touching them, and the file truncated back leaves them intact. A
+  directory of a root, as one opened, has the entries below it, with their
+  paths in the archive.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field
@@ -397,6 +422,31 @@ waits for it.
   Any key, including Ctrl+c, closes the popup and ends the loop with the
   error. If the terminal is already too small or shrinks below the minimum,
   the loop ends immediately.
+
+  Opening tests cover o on directories on both sides, the popup opening both
+  with o or Enter, or either side with h or Right, closing with Esc, and Esc
+  going back. Directories of different names open one after the other on each
+  side. o says why symlinks don't open, and why a file can't be read as an
+  archive without a reader. An archive opened shows the read screen, then
+  the tree, and opens at once when opened again, unless its file changed.
+  An archive opened opposite a side compared as git has git's modes in a
+  copy, the one kept keeping its own. Canceled with Esc, or failing, once
+  the popup is closed, it goes back to the tree without quitting, and is
+  read again next time. The files of both sides opened are closed once read,
+  that of the right too when reading the left fails. An archive kept is found
+  again in the read of the archive holding it, through a directory of it too,
+  and not once that archive is read again, its name, size and time unchanged.
+  One on disk isn't found once copied over with its size and time kept.
+  A tree comparing nothing, given so or with every attribute turned off, opens
+  a comparison comparing nothing, also when the archives opened record owners
+  its sides didn't. A file edited in a directory opened inside another is
+  compared again in each tree it was opened from, where its side was opened,
+  both sides or the left alone, and only there. A tree comparing nothing, as
+  owners its sides don't record were asked for, keeps them for archives opened
+  after their disabled row is selected in the Compare popup. A file edited on
+  one side is compared again where the other side has it too, as base and
+  base/a share it, with base/a named directly or through a symlink, in the
+  comparison opened and the tree it was opened from.
 - **diff:** side-by-side alignment, line ends (CR+LF throughout, mixed, lone CR,
   no final line feed), the size limit and binary input, and in-line changes,
   including the length cap and escapes inside changes. Fuzzing checks that every

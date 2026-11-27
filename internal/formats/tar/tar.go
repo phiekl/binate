@@ -37,9 +37,9 @@ import (
 )
 
 // Read reads the tar archive in r, compressed or not, as a root shown as
-// name. The contents of its files are written to blob, a new, empty file,
-// which the root then owns and Close closes. If p is set, Read reports to
-// it how far it has got.
+// name. The contents of its files are written to blob, after what it holds
+// of the archives read into it before, and Close closes it. If p is set,
+// Read reports to it how far it has got.
 func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archive.Root, error) {
 	if p == nil {
 		p = new(archive.Progress)

@@ -626,7 +626,7 @@ func TestDiffEditRefreshesTreePanels(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(left, "f"), []byte(strings.Repeat("x", 25)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d.edited()
+	d.edited(0)
 	d.back()
 	if got := size(); got != 25 {
 		t.Errorf("size %d after the edit in the diff view, want 25", got)

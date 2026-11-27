@@ -67,12 +67,14 @@ type child struct {
 	locs   [2]*git.Location
 	ignore git.GlobalIgnore
 	// archives are the open files of the sides that are archives, and
-	// blobs the temporary files their files are copied to, opened before
-	// the process is restricted; sizes are the archives' sizes, or -1 for a
-	// pipe, and progress how far reading each has got. read are the
+	// blobs the temporary files their files are copied to, as are those of
+	// archives opened in the tree, opened before the process is
+	// restricted, or blobErrs why not; sizes are the archives' sizes, or -1
+	// for a pipe, and progress how far reading each has got. read are the
 	// archives once read. heads are the starts of pipes read to tell their
 	// formats, which reading them starts with.
 	archives, blobs [2]*os.File
+	blobErrs        [2]error
 	// done is whether reading each archive has ended, once it has.
 	done     [2]atomic.Bool
 	heads    [2][]byte
@@ -174,6 +176,7 @@ func (c *child) run() (code int) {
 		return fail("opening the terminal: %v", err)
 	}
 	a := app.New(c.log, t, c.client)
+	a.OpenArchive = c.openArchive
 	if c.in.hasDisk() || c.in.hasWorkTree() {
 		a.Names = stat.LoadNames()
 	}
@@ -502,18 +505,22 @@ func exitOnInterrupt() (stop func()) {
 	}
 }
 
-// openArchives opens the files of the sides that are archives, and a temporary
-// file in TMPDIR, or /tmp, for each to copy its files to, which the
-// restricted process can't create. A FIFO is opened without waiting for a
-// writer, which may come only once the other is read, and reading it
-// waits instead (see files.PipeReader).
+// openArchives opens the files of the sides that are archives, and a
+// temporary file in TMPDIR, or /tmp, for each side to copy its archives'
+// files to, which the restricted process can't create. Each side has one,
+// /dev/null too, as a commit's trees may put a revision in its place. A
+// side not given as an archive fails only once one is opened in it,
+// without one. A FIFO
+// is opened without waiting for a writer, which may come only once the
+// other is read, and reading it waits instead (see files.PipeReader).
 func (c *child) openArchives() error {
-	if !c.in.left.isArchive() && !c.in.right.isArchive() {
-		return nil
-	}
 	for i, side := range c.in.sides() {
+		c.blobs[i], c.blobErrs[i] = archive.NewBlob(os.TempDir())
 		if !side.isArchive() {
 			continue
+		}
+		if err := c.blobErrs[i]; err != nil {
+			return fmt.Errorf("%s: %w", side.path, err)
 		}
 		f, err := files.OpenStream(side.path)
 		if err != nil {
@@ -524,11 +531,133 @@ func (c *child) openArchives() error {
 		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
 			c.sizes[i] = info.Size()
 		}
-		if c.blobs[i], err = archive.NewBlob(os.TempDir()); err != nil {
-			return fmt.Errorf("%s: %w", side.path, err)
-		}
 	}
 	return nil
+}
+
+// openArchive reads f, of side i, shown as name, as an archive opened in
+// the tree, into the side's temporary file after what it holds, where its
+// files stay for the session, or which it is truncated to again if
+// reading fails or is stopped (see app.ArchiveOpener). Stopped, it fails
+// even if the format's reader didn't, as a zip archive's keeps an entry
+// it can't read as damaged. A file that can be read at any offset is read
+// from there, as one of another archive, and else read as a pipe is, its
+// start kept to tell its format.
+func (c *child) openArchive(i int, f source.File, name string, p *archive.Progress, stop <-chan struct{}) (source.Root, error) {
+	blob := c.blobs[i]
+	if blob == nil {
+		if err := c.blobErrs[i]; err != nil {
+			return nil, err
+		}
+		return nil, errors.New("no temporary file for the side")
+	}
+	info, err := blob.Stat()
+	if err != nil {
+		return nil, err
+	}
+	base := info.Size()
+	var r io.Reader
+	var format string
+	if ra, size, ok := readerAt(f); ok {
+		src := &stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: stop}
+		format, err = detectFormat(func() io.Reader { return io.NewSectionReader(src, 0, size) })
+		r = src
+	} else {
+		rp := &replay{src: &stopReader{r: f, stop: stop}}
+		format, err = detectFormat(rp.start)
+		r = &stopReader{r: io.MultiReader(bytes.NewReader(rp.buf), rp.src), stop: stop}
+	}
+	if na := (*notArchiveError)(nil); errors.As(err, &na) {
+		err = errors.New(na.short())
+	}
+	if err != nil {
+		return nil, err
+	}
+	cli.Debug(c.log, cli.LevelDebug1, "reading an archive opened", "path", name, "format", format, "at", base)
+	root, err := archiveFormats[format].Read(r, blob, name, p)
+	select {
+	case <-stop:
+		err = errStopped
+	default:
+	}
+	if err != nil {
+		_ = blob.Truncate(base)
+		return nil, err
+	}
+	return root, nil
+}
+
+// readerAt returns f to read at any offset, and its size, if it can be:
+// a regular file, or a file of an archive.
+func readerAt(f source.File) (io.ReaderAt, int64, bool) {
+	switch f := f.(type) {
+	case archive.SizedReaderAt:
+		return f, f.Size(), true
+	case *os.File:
+		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+			return f, info.Size(), true
+		}
+	}
+	return nil, 0, false
+}
+
+// errStopped is the error of reading an archive opened in the tree once
+// that is canceled.
+var errStopped = errors.New("canceled")
+
+// stopReader reads r until stop is closed. A format that copies it to read
+// at any offset, as zip, reads the copy until then too (see
+// archive.Stopper).
+type stopReader struct {
+	r    io.Reader
+	stop <-chan struct{}
+}
+
+func (s *stopReader) Read(b []byte) (int, error) {
+	if err := s.Stopped(); err != nil {
+		return 0, err
+	}
+	return s.r.Read(b)
+}
+
+// Stopped returns errStopped once stop is closed, for archive.Stopper.
+func (s *stopReader) Stopped() error {
+	select {
+	case <-s.stop:
+		return errStopped
+	default:
+		return nil
+	}
+}
+
+// stopSection reads its section until stop is closed.
+type stopSection struct {
+	*io.SectionReader
+	stop <-chan struct{}
+}
+
+func (s *stopSection) Read(b []byte) (int, error) {
+	if err := s.Stopped(); err != nil {
+		return 0, err
+	}
+	return s.SectionReader.Read(b)
+}
+
+func (s *stopSection) ReadAt(b []byte, off int64) (int, error) {
+	if err := s.Stopped(); err != nil {
+		return 0, err
+	}
+	return s.SectionReader.ReadAt(b, off)
+}
+
+// Stopped returns errStopped once stop is closed, for archive.Stopper.
+func (s *stopSection) Stopped() error {
+	select {
+	case <-s.stop:
+		return errStopped
+	default:
+		return nil
+	}
 }
 
 // detectFiles tells the formats of the archives given without them that

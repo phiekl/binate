@@ -39,8 +39,8 @@ import (
 // archive's directory is at its end: a file is read where its entries
 // are, and anything else, as a pipe, is copied to blob first (see
 // archive.Root.ReaderAt). The contents of its files are written to blob,
-// a new, empty file, which the root then owns and Close closes. If p is
-// set, Read reports to it how far it has got.
+// after what it holds of the archives read into it before, and Close
+// closes it. If p is set, Read reports to it how far it has got.
 func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archive.Root, error) {
 	if p == nil {
 		p = new(archive.Progress)
@@ -160,6 +160,11 @@ const creatorFAT = 0
 func readEntries(root *archive.Root, zr *stdzip.Reader, p *archive.Progress) error {
 	var noModes, noOwners bool
 	for _, zf := range zr.File {
+		// An entry that can't be read is kept as damaged, and a read
+		// stopped would go on through the rest.
+		if err := root.Stopped(); err != nil {
+			return err
+		}
 		name := entryName(zf)
 		// unzip drops each "..", and extracts the rest.
 		rel, _ := archive.Clean(withoutDotDot(name))

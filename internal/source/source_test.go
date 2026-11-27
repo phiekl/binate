@@ -182,3 +182,44 @@ func TestGitModes(t *testing.T) {
 		t.Error("not a disk root")
 	}
 }
+
+// TestDiskSub checks that a directory of a side on disk, as a root of its
+// own, is on disk at its path, and keeps the modes git records, and that
+// a symlink in place of a directory is refused, also compared as git.
+func TestDiskSub(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("d", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, top := range []Subtree{Disk(dir), GitModes{Disk(dir)}} {
+		if _, err := top.Sub("link"); !errors.Is(err, unix.ENOTDIR) {
+			t.Errorf("%T: Sub of a symlink: %v, want ENOTDIR", top, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "d", "f"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sub, err := Disk(dir).Sub("d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sub.Path("f"), filepath.Join(dir, "d", "f"); got != want {
+		t.Errorf("Path(\"f\") = %q, want %q", got, want)
+	}
+	if _, ok := sub.(DiskRoot); !ok {
+		t.Error("not on disk")
+	}
+	sub, err = GitModes{Disk(dir)}.Sub("d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := sub.Entry("f", false); err != nil || e.Mode != unix.S_IFREG|0o644 {
+		t.Errorf("with git's modes, f has mode %o, %v", e.Mode, err)
+	}
+	if d, ok := AsDisk(sub); !ok || string(d) != filepath.Join(dir, "d") {
+		t.Errorf("with git's modes, on disk at %q, %t", d, ok)
+	}
+}

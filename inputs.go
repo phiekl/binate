@@ -121,11 +121,28 @@ func detectFormat(start func() io.Reader) (string, error) {
 	if readErr != nil {
 		return "", readErr
 	}
-	prefixes := make([]string, len(names))
-	for i, name := range names {
+	return "", &notArchiveError{formats: names}
+}
+
+// notArchiveError is the error of an archive no format tells by its
+// start, of formats.
+type notArchiveError struct {
+	formats []string
+}
+
+// Error says how to give the format.
+func (e *notArchiveError) Error() string {
+	prefixes := make([]string, len(e.formats))
+	for i, name := range e.formats {
 		prefixes[i] = name + ":"
 	}
-	return "", fmt.Errorf("not a %s archive by its start: give its format, as %s before it, to read it as one", orList(names), orList(prefixes))
+	return fmt.Sprintf("%s: give its format, as %s before it, to read it as one", e.short(), orList(prefixes))
+}
+
+// short says what the archive isn't, as of one opened in the tree, whose
+// format can't be given.
+func (e *notArchiveError) short() string {
+	return fmt.Sprintf("not a %s archive by its start", orList(e.formats))
 }
 
 // limitReader reads r, failing with errDetectLimit past left more bytes.

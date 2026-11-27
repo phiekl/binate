@@ -43,6 +43,15 @@ type Root interface {
 	Open(rel string, follow bool) (File, error)
 }
 
+// Subtree is a root whose directories can be sides of their own, as
+// opened in the tree.
+type Subtree interface {
+	Root
+	// Sub returns the directory at rel as a root, its entries' paths
+	// shown as in this one.
+	Sub(rel string) (Root, error)
+}
+
 // DiskRoot is a root in the file system. Editable reports whether the
 // supervising process has a target for its regular files.
 type DiskRoot interface {
@@ -194,6 +203,23 @@ type Disk string
 
 func (d Disk) Editable() bool { return true }
 
+// Sub returns the directory at rel as a Disk. A symlink there is refused,
+// as one put in place of the directory since it was scanned. The Disk
+// returned reads by path, as any does (see doc/manual.md#caveats).
+func (d Disk) Sub(rel string) (Root, error) {
+	p := d.Path(rel)
+	if rel != "" {
+		var st unix.Stat_t
+		if err := unix.Lstat(p, &st); err != nil {
+			return nil, &fs.PathError{Op: "open", Path: p, Err: err}
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+			return nil, &fs.PathError{Op: "open", Path: p, Err: unix.ENOTDIR}
+		}
+	}
+	return Disk(p), nil
+}
+
 // Path returns the root joined with rel, or the root as given for "".
 func (d Disk) Path(rel string) string {
 	if rel == "" {
@@ -295,6 +321,16 @@ func (n Nothing) missing(op, rel string) error {
 // directory 0755 and a symlink 0777. Other types keep theirs, which git
 // can't record.
 type GitModes struct{ Disk }
+
+// Sub returns the directory at rel, with the modes git records too,
+// refusing a symlink, as Disk.Sub.
+func (g GitModes) Sub(rel string) (Root, error) {
+	sub, err := g.Disk.Sub(rel)
+	if err != nil {
+		return nil, err
+	}
+	return GitModes{sub.(Disk)}, nil
+}
 
 func (g GitModes) Entry(rel string, follow bool) (Entry, error) {
 	e, err := g.Disk.Entry(rel, follow)

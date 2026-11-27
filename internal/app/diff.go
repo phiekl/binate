@@ -27,6 +27,9 @@ type Source struct {
 	// unless the side is missing. Its path is shown.
 	Root source.Root
 	Rel  string
+	// Within is where Root is in the side given, as a directory opened,
+	// for editing to name the file from there.
+	Within string
 	// Missing is set for the absent side of a one-sided file: empty.
 	Missing bool
 }
@@ -39,7 +42,7 @@ func (src Source) Path() string {
 // editSide returns the side as e sees it: only a file read by path can
 // be edited.
 func (src Source) editSide() EditSide {
-	es := EditSide{Path: src.Path(), Rel: src.Rel}
+	es := EditSide{Path: src.Path(), Rel: subPath(src.Within, src.Rel)}
 	switch {
 	case src.Missing:
 		es.Why = "missing"
@@ -83,8 +86,9 @@ type DiffScreen struct {
 	back func()
 	// pendingG is set after g, which goes to the start if repeated.
 	pendingG bool
-	// edited is called after an edit, as to compare the entry again.
-	edited func()
+	// edited is called after an edit, with the side edited, as to compare
+	// the entry again.
+	edited func(side int)
 	home   string
 	edit   *editor
 	// actions is the Actions popup, of the commit actions alone, and
@@ -111,8 +115,9 @@ type DiffConfig struct {
 	Left, Right Source
 	// Back returns to the screen the diff view was opened from.
 	Back func()
-	// Edited is called after an edit, as to compare the entry again.
-	Edited func()
+	// Edited is called after an edit, with the side edited, as to compare
+	// the entry again.
+	Edited func(side int)
 	// Compare is the attributes whose differences the panels mark, the
 	// tree's; 0 means the default.
 	Compare scan.Attrs
@@ -404,13 +409,13 @@ func (d *DiffScreen) actionKey(k term.Key) {
 // editor changed anything, the diff view shows what is on disk now.
 func (d *DiffScreen) startEdit() {
 	sides := [2]EditSide{d.left.editSide(), d.right.editSide()}
-	ed, why := d.app.Edit(sides, d.home, func() {
+	ed, why := d.app.Edit(sides, d.home, func(side int) {
 		if err := d.Load(); err != nil {
 			d.ShowError(err)
 		}
 		d.view.Notice = ""
 		if d.edited != nil {
-			d.edited()
+			d.edited(side)
 		}
 	})
 	d.edit = ed

@@ -6,7 +6,9 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 	"unicode"
 
@@ -58,9 +60,19 @@ type TreeScreen struct {
 	edit *editor
 	// commit is the popup choosing whose commit a commit action shows.
 	commit *commitPicker
+	// opener is the popup choosing which sides to open.
+	opener *view.SidePopup
+	// within are where the sides are in those given, as directories
+	// opened, for editing to name their files from there.
+	within [2]string
+	// asked is what the tree was asked to compare, of which its sides
+	// may not record all.
+	asked scan.Attrs
 	// back returns to the screen the tree was opened from, if any, as for
 	// a commit's trees.
 	back func()
+	// edited, if set, is told the side and path of each entry edited here.
+	edited func(side int, path string)
 	// roots are the sides, and unrecorded the attributes they don't
 	// record, which are not compared, of which git doesn't record those
 	// in unrecordedByGit.
@@ -94,6 +106,13 @@ type TreeConfig struct {
 	// Back, if set, returns to the screen the tree was opened from, once
 	// Esc has nothing else to close.
 	Back func()
+	// Within are where the sides are in those given, as directories
+	// opened, "" for the sides themselves.
+	Within [2]string
+	// Edited, if set, is told the side, 0 for the left, and the path of
+	// each entry edited, as for the tree this one was opened from to compare
+	// it again.
+	Edited func(side int, path string)
 }
 
 // NewTreeScreen starts scanning and returns the tree view.
@@ -105,6 +124,8 @@ func NewTreeScreen(a *App, cfg TreeConfig) *TreeScreen {
 		home:            cfg.Home,
 		context:         cfg.Context,
 		back:            cfg.Back,
+		edited:          cfg.Edited,
+		within:          cfg.Within,
 		expandAfterScan: true,
 		view: &view.TreeView{
 			Styles: cfg.Styles, Home: cfg.Home,
@@ -115,6 +136,7 @@ func NewTreeScreen(a *App, cfg TreeConfig) *TreeScreen {
 	if t.opts.Compare == 0 {
 		t.opts.Compare = scan.DefaultAttrs
 	}
+	t.asked = t.opts.Compare &^ scan.None
 	t.roots = [2]source.Root{cfg.Left, cfg.Right}
 	t.unrecorded = unrecordedAttrs(cfg.Left, cfg.Right)
 	t.unrecordedByGit = gitUnrecorded(cfg.Left, cfg.Right)
@@ -265,6 +287,9 @@ func (t *TreeScreen) Draw(s *term.Screen) {
 	if t.commit != nil {
 		t.commit.Draw(s, t.styles)
 	}
+	if t.opener != nil {
+		t.opener.Draw(s, t.styles)
+	}
 	if t.compare != nil {
 		t.compare.Draw(s, t.styles)
 	}
@@ -349,6 +374,55 @@ func (t *TreeScreen) Recheck(path string) {
 	t.startRechecks()
 }
 
+// entryEdited compares the entry at path again once its side side is
+// edited, with its panels read again, and the other side's entry that is
+// the same file, if any, here and in the trees this one was opened from.
+func (t *TreeScreen) entryEdited(side int, path string) {
+	t.statGen++
+	t.Recheck(path)
+	if other, ok := t.sameFile(side, path); ok && other != path {
+		t.Recheck(other)
+	}
+	if t.edited != nil {
+		t.edited(side, path)
+	}
+}
+
+// sameFile returns the path of the other side's entry that is the file at
+// path of side, on disk, if any: where one side's directory is in the
+// other's, as base and base/a are, either named through symlinks. The
+// file's own name isn't resolved, as a symlink is an entry of its own.
+func (t *TreeScreen) sameFile(side int, path string) (string, bool) {
+	this, other := t.roots[side], t.roots[1-side]
+	if !onDisk(this) || !onDisk(other) {
+		return "", false
+	}
+	file := this.Path(path)
+	dir, err := resolved(filepath.Dir(file))
+	if err != nil {
+		return "", false
+	}
+	file = filepath.Join(dir, filepath.Base(file))
+	top, err := resolved(other.Path(""))
+	if err != nil {
+		return "", false
+	}
+	rel, ok := strings.CutPrefix(file, top+"/")
+	if top == "/" {
+		rel, ok = strings.TrimPrefix(file, "/"), true
+	}
+	return rel, ok && rel != ""
+}
+
+// resolved returns path absolute, without symlinks.
+func resolved(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(path)
+}
+
 // startRechecks starts comparing the queued paths again, unless a recheck
 // is running: Scan.Recheck runs one at a time.
 func (t *TreeScreen) startRechecks() {
@@ -380,7 +454,7 @@ func (t *TreeScreen) startEdit() {
 		path = n.Path()
 		for i := range 2 {
 			sides[i] = EditSide{
-				Path: t.roots[i].Path(path), Rel: path,
+				Path: t.roots[i].Path(path), Rel: subPath(t.within[i], path),
 				Why: whyNotEditable(t.roots[i], n.Side(i == 1).Kind),
 			}
 		}
@@ -389,10 +463,7 @@ func (t *TreeScreen) startEdit() {
 	if n == nil {
 		return
 	}
-	ed, why := t.app.Edit(sides, t.home, func() {
-		t.statGen++
-		t.Recheck(path)
-	})
+	ed, why := t.app.Edit(sides, t.home, func(side int) { t.entryEdited(side, path) })
 	t.edit = ed
 	if why != nil {
 		t.app.ShowError(unableToEdit, why...)
@@ -411,6 +482,13 @@ func (t *TreeScreen) Key(k term.Key) bool {
 	case t.commit != nil:
 		if !t.commit.Key(t.last, k) {
 			t.commit = nil
+		}
+		return true
+	case t.opener != nil:
+		t.scan.Lock()
+		defer t.scan.Unlock()
+		if !t.openerKey(k) {
+			t.opener = nil
 		}
 		return true
 	case t.help != nil:
@@ -491,6 +569,12 @@ func (t *TreeScreen) compareKey(k term.Key) {
 // is still running, or contents must be read that it didn't read.
 func (t *TreeScreen) setCompare(compare scan.Attrs, quick bool) {
 	compare = recorded(compare&^scan.None, t.unrecorded)
+	if compare == scan.None && t.opts.Compare != scan.None {
+		// Nothing, as chosen, is compared in comparisons opened too. A
+		// tree comparing nothing already, as what it was asked to compare
+		// isn't recorded, keeps that for them.
+		t.asked = 0
+	}
 	t.opts.Compare, t.opts.Quick = compare, quick && compare&scan.Content != 0
 	t.view.Compare = t.opts.Compare
 	switch {
@@ -607,6 +691,8 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 		t.enter()
 	case k == term.Rune('a'):
 		t.openActions()
+	case k == term.Rune('o'):
+		t.startOpen()
 	case k.Code == term.KeyEsc:
 		// Esc closes an action's result first, then ends a search, then
 		// clears the filter, then goes back.
@@ -795,8 +881,12 @@ func (t *TreeScreen) openFile(n *scan.Node) {
 	path := n.Path()
 	side := func(right bool) Source {
 		sk := t.sideKey(n, right)
+		within := t.within[0]
+		if right {
+			within = t.within[1]
+		}
 		return Source{
-			Root: sk.root, Rel: path,
+			Root: sk.root, Rel: path, Within: within,
 			Missing: n.Side(right).Kind == scan.Missing,
 		}
 	}
@@ -806,10 +896,7 @@ func (t *TreeScreen) openFile(n *scan.Node) {
 		Back: func() { t.app.Main = t },
 		// Edited in the diff view, the entry's panels are read again too, as
 		// after editing in the tree.
-		Edited: func() {
-			t.statGen++
-			t.Recheck(path)
-		},
+		Edited:  func(side int) { t.entryEdited(side, path) },
 		Compare: t.opts.Compare, Excludes: t.opts.Excludes,
 	})
 	if err := d.Load(); err != nil {

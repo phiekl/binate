@@ -231,7 +231,8 @@ func TestReaderAt(t *testing.T) {
 		copied bool
 	}{
 		{"file", f, false},
-		{"pipe", strings.NewReader(data), true},
+		{"sized", strings.NewReader(data), false},
+		{"pipe", struct{ io.Reader }{strings.NewReader(data)}, true},
 	} {
 		r := newRoot(t, nil)
 		var p Progress
@@ -257,6 +258,99 @@ func TestReaderAt(t *testing.T) {
 		if _, err := r.blob.ReadAt(start, 0); tc.copied && err == nil && start[0] != 0 && canPunch(t, r.blob.Name()) {
 			t.Errorf("%s: the copy's space isn't freed", tc.name)
 		}
+	}
+}
+
+// TestShared checks that a root read into a blob after another stores
+// its files after the other's, copying an archive there too, and frees
+// the copy's space without touching the other's files, and that the blob
+// truncated to where it started leaves the other's intact.
+func TestShared(t *testing.T) {
+	first := newRoot(t, nil)
+	putFile(t, first, "f", "first")
+	if err := first.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	base := first.off
+	r := New("b.zip", "zip", first.blob, nil)
+	if r.base != base || r.off != base {
+		t.Fatalf("starts at %d, writing at %d, after %d", r.base, r.off, base)
+	}
+	data := strings.Repeat("archive ", 64<<10)
+	ra, size, err := r.ReaderAt(struct{ io.Reader }{strings.NewReader(data)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, size)
+	if _, err := ra.ReadAt(b, 0); err != nil || string(b) != data {
+		t.Fatalf("read %d bytes, %v", len(b), err)
+	}
+	putFile(t, r, "f", "second")
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, first, "f"); got != "first" {
+		t.Errorf("the first root's f holds %q", got)
+	}
+	if got := contents(t, r, "f"); got != "second" {
+		t.Errorf("the second root's f holds %q", got)
+	}
+	start := make([]byte, 1)
+	if _, err := r.blob.ReadAt(start, base); err == nil && start[0] != 0 && canPunch(t, r.blob.Name()) {
+		t.Error("the copy's space isn't freed")
+	}
+	if err := r.blob.Truncate(base); err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, first, "f"); got != "first" {
+		t.Errorf("truncated, the first root's f holds %q", got)
+	}
+}
+
+// TestSub checks that a directory of a root as a root of its own has the
+// entries below it, with their paths in the archive, and that only a
+// directory is one.
+func TestSub(t *testing.T) {
+	r := newRoot(t, nil)
+	putFile(t, r, "dir/f", "f")
+	putFile(t, r, "dir/sub/g", "g")
+	putFile(t, r, "top", "top")
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := r.Sub("dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Path(""); got != "a.zip:dir" {
+		t.Errorf("Path(\"\") = %q", got)
+	}
+	if got := s.Path("sub/g"); got != "a.zip:dir/sub/g" {
+		t.Errorf("Path(\"sub/g\") = %q", got)
+	}
+	names, err := s.ReadDir("")
+	slices.Sort(names)
+	if err != nil || !slices.Equal(names, []string{"f", "sub"}) {
+		t.Errorf("ReadDir(\"\") = %q, %v", names, err)
+	}
+	if got := contents(t, s.(*Root), "f"); got != "f" {
+		t.Errorf("f holds %q", got)
+	}
+	sub, err := s.(*Root).Sub("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := sub.Entry("g", false); err != nil || e.Size != 1 {
+		t.Errorf("Entry(\"g\") = %+v, %v", e, err)
+	}
+	if _, err := s.Entry("top", false); !errors.Is(err, unix.ENOENT) {
+		t.Errorf("Entry(\"top\") = %v, want ENOENT", err)
+	}
+	if _, err := r.Sub("top"); !errors.Is(err, unix.ENOTDIR) {
+		t.Errorf("Sub(\"top\") = %v, want ENOTDIR", err)
+	}
+	if _, err := r.Sub("none"); !errors.Is(err, unix.ENOENT) {
+		t.Errorf("Sub(\"none\") = %v, want ENOENT", err)
 	}
 }
 

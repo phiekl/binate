@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Philip Eklöf
+//
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	stdzip "archive/zip"
+	"bytes"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"pxy.se/go/binate/internal/formats/archive"
+)
+
+// stopAtFile is a zip archive in memory, opened in the tree as a file of
+// another archive is, that calls stop once a read starts at at, as where
+// a file's local header or contents are.
+type stopAtFile struct {
+	*bytes.Reader
+	at   int64
+	stop func()
+}
+
+func (f *stopAtFile) ReadAt(b []byte, off int64) (int, error) {
+	if off == f.at {
+		f.stop()
+	}
+	return f.Reader.ReadAt(b, off)
+}
+
+func (f *stopAtFile) Stat() (fs.FileInfo, error) { return nil, errors.New("no stat") }
+func (f *stopAtFile) Close() error               { return nil }
+
+// stopAtEnd is a zip archive read as a pipe, as one of a git revision
+// is, that calls stop once it has been read to its end.
+type stopAtEnd struct {
+	r    io.Reader
+	stop func()
+}
+
+func (f *stopAtEnd) Read(b []byte) (int, error) {
+	n, err := f.r.Read(b)
+	if err == io.EOF {
+		f.stop()
+	}
+	return n, err
+}
+
+func (f *stopAtEnd) Stat() (fs.FileInfo, error) { return nil, errors.New("no stat") }
+func (f *stopAtEnd) Close() error               { return nil }
+
+// TestOpenArchiveStopped checks that a zip archive opened in the tree,
+// stopped while its second file is read, fails, though the zip reader
+// keeps that file as damaged, and that the temporary file is truncated
+// back to what it held before.
+func TestOpenArchiveStopped(t *testing.T) {
+	zip, second := testZip(t)
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	if _, err := blob.WriteString("before"); err != nil {
+		t.Fatal(err)
+	}
+	c := &child{blobs: [2]*os.File{blob}}
+	stop := make(chan struct{})
+	var once sync.Once
+	f := &stopAtFile{Reader: bytes.NewReader(zip), at: second, stop: func() { once.Do(func() { close(stop) }) }}
+	root, err := c.openArchive(0, f, "a.zip", new(archive.Progress), stop)
+	if !errors.Is(err, errStopped) || root != nil {
+		t.Errorf("stopped: root returned %t, error %v", root != nil, err)
+	}
+	info, err := blob.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != int64(len("before")) {
+		t.Errorf("stopped: temporary file of %d bytes, want %d", info.Size(), len("before"))
+	}
+}
+
+// TestOpenArchiveNullSide checks that /dev/null has a temporary file for
+// archives opened in its place, as a commit's trees put a revision there,
+// and that a side without one fails to open one.
+func TestOpenArchiveNullSide(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	c := &child{in: inputs{left: input{kind: inputNull, path: "/dev/null"}, right: input{kind: inputNull, path: "/dev/null"}}}
+	if err := c.openArchives(); err != nil {
+		t.Fatal(err)
+	}
+	for i, blob := range c.blobs {
+		if blob == nil {
+			t.Errorf("side %d: no temporary file", i)
+			continue
+		}
+		_ = blob.Close()
+	}
+	zip, _ := testZip(t)
+	c = &child{}
+	root, err := c.openArchive(1, &stopAtFile{Reader: bytes.NewReader(zip), at: -1, stop: func() {}}, "a.zip", nil, make(chan struct{}))
+	if err == nil || root != nil {
+		t.Errorf("without a temporary file: root returned %t, error %v", root != nil, err)
+	}
+}
+
+// TestOpenEntryStopped checks that a zip archive opened in the tree,
+// stopped while its first file is read, fails without going on to the
+// second.
+func TestOpenEntryStopped(t *testing.T) {
+	zip, _ := testZip(t)
+	zr, err := stdzip.NewReader(bytes.NewReader(zip), int64(len(zip)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := zr.File[0].DataOffset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	c := &child{blobs: [2]*os.File{blob}}
+	stop := make(chan struct{})
+	var once sync.Once
+	f := &stopAtFile{Reader: bytes.NewReader(zip), at: first, stop: func() { once.Do(func() { close(stop) }) }}
+	var p archive.Progress
+	root, err := c.openArchive(0, f, "a.zip", &p, stop)
+	if !errors.Is(err, errStopped) || root != nil {
+		t.Errorf("stopped: root returned %t, error %v", root != nil, err)
+	}
+	if n := p.Entries(); n != 1 {
+		t.Errorf("stopped: %d entries read, want 1", n)
+	}
+}
+
+// TestOpenStreamStopped checks that a zip archive read as a pipe, stopped
+// once it is copied to the temporary file, fails without its entries read
+// from the copy.
+func TestOpenStreamStopped(t *testing.T) {
+	zip, _ := testZip(t)
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	c := &child{blobs: [2]*os.File{blob}}
+	stop := make(chan struct{})
+	var once sync.Once
+	f := &stopAtEnd{r: bytes.NewReader(zip), stop: func() { once.Do(func() { close(stop) }) }}
+	var p archive.Progress
+	root, err := c.openArchive(0, f, "a.zip", &p, stop)
+	if !errors.Is(err, errStopped) || root != nil {
+		t.Errorf("stopped: root returned %t, error %v", root != nil, err)
+	}
+	if n := p.Entries(); n != 0 {
+		t.Errorf("stopped: %d entries read, want none", n)
+	}
+}
+
+// testZip returns a zip archive of two stored files, a and b, of 64 KiB
+// each, and where the second's local header is.
+func testZip(t *testing.T) ([]byte, int64) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := stdzip.NewWriter(&buf)
+	var second int64
+	for i, name := range []string{"a", "b"} {
+		if err := w.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			second = int64(buf.Len())
+		}
+		f, err := w.CreateHeader(&stdzip.FileHeader{Name: name, Method: stdzip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write([]byte(strings.Repeat(name, 1<<16))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes(), second
+}

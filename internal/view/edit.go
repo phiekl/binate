@@ -57,7 +57,8 @@ func NewSidePopup(title string, left, right []display.Glyph, why [2]string) *Sid
 	return &SidePopup{Help: h, sides: sides}
 }
 
-// Side returns the selected side: 0 for the left, 1 for the right.
+// Side returns the selected side: 0 for the left, 1 for the right, or
+// BothSides.
 func (e *SidePopup) Side() int {
 	return e.sides[e.Selected-2]
 }
@@ -72,4 +73,21 @@ func (e *SidePopup) Select(i int) {
 // Offers reports whether the popup lists side i, 0 for the left.
 func (e *SidePopup) Offers(i int) bool {
 	return slices.Contains(e.sides, i)
+}
+
+// OpenTitle is the Open popup's title.
+const OpenTitle = "Select sides to open"
+
+// BothSides is what SidePopup.Side gives for the Open popup's row of
+// both sides.
+const BothSides = 2
+
+// NewOpenPopup returns the popup asking which of the entries at the paths
+// left and right, with home shown as ~, to open: both, its row first and
+// selected, or either.
+func NewOpenPopup(home, left, right string) *SidePopup {
+	p := NewSidePopup(OpenTitle, display.Name(HomePath(left, home)), display.Name(HomePath(right, home)), [2]string{})
+	p.Lines = slices.Insert(p.Lines, 2, HelpLine{Keys: []string{"o"}, Text: "both sides"})
+	p.sides = slices.Insert(p.sides, 0, BothSides)
+	return p
 }

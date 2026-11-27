@@ -605,9 +605,11 @@ read. A recorded checksum of 0 is checked too. With **-g**, an argument
 beginning **zip:** is a git revision expression.
 
 The zip central directory is at the end of the archive. **binate** reads it
-directly from a file. For a pipe, it copies the archive into the temporary
-file first, then frees the space used by that copy where the filesystem
-supports it. The loading box shows read progress for both kinds of input.
+directly from a file, or from where another archive opened in the tree stores
+it. For a pipe, or a file in a git revision, it copies the archive into the
+temporary file first, then frees the space used by that copy where the
+filesystem supports it. The loading box shows read progress for both kinds of
+input.
 
 ### Zip entries and metadata
 
@@ -844,6 +846,9 @@ selection and expansion by path.
   result, show it in the tree instead. Symlinks and special files are not
   opened.
 
+- **o**: Open the selected directory or archive as a comparison of its own
+  (see [Opening](#opening)).
+
 - **F**: Filter by name (see [Filter](#filter)).
 
 - **/**: Search the names (see [Search](#search)).
@@ -858,8 +863,8 @@ selection and expansion by path.
 - **r**: Scan again, comparing what is chosen. A running scan is cancelled.
 
 - **Esc**: Close an action's result, or else end a search, or else clear an
-  applied filter, or else, in a commit's trees, go back to the view they were
-  opened from.
+  applied filter, or else, in a commit's trees or a comparison opened with
+  **o**, go back to the view they were opened from.
 
 ### Panels
 
@@ -1120,6 +1125,63 @@ around at the end with a note in the status bar:
 **Shift+Down** and **Shift+Up** jump between differences throughout. A search
 with an empty query ends searching too.
 
+### Opening
+
+**o** opens the selected entry as a comparison of its own, in place of the tree.
+A directory opens as itself. A regular file is read as an archive of any format
+**imaginate** tells by its start (see [Imaginate](#imaginate)). A side not
+opened keeps the whole tree it had, which is then compared with what was opened
+on the other side. **Esc** goes back to the tree it was opened from, with the
+same entry selected.
+
+If both sides have a directory or a file, a popup titled **Select sides to
+open** asks which to open. **o** opens both, as does **Enter** on the first
+row, which is selected. **h** or **Left** opens the left side only, and **l**
+or **Right** the right side only. **Esc** closes the popup. If only one side has
+a directory or a file, it opens at once. A symlink, a special file or a missing
+entry doesn't open, and a box titled **Unable to open** says why. A directory on
+disk replaced by a symlink since the scan doesn't open either.
+
+Opening lines up what the sides given don't. Two release tarballs often hold a
+directory named after each version, as **app-1.0/** and **app-1.1/**, on rows of
+their own. Open **app-1.0/** on the left, then **app-1.1/** on the right, to
+compare the two releases directly. An archive stored inside one given opens on
+its side alone, to be compared with an extracted copy given on the other side.
+Whatever is opened can be opened in turn, as a zip archive inside a tar archive
+inside another.
+
+An archive is read as one given is (see [Reading archives](#reading-archives)),
+with the loading box showing how far. **Esc** stops reading and goes back. A
+file of an archive is read from where its contents are stored, and a file in a
+git revision as a stream, its start kept to tell its format, as a pipe's is. If
+reading fails, a box titled **Unable to read the left side** or **Unable to read
+the right side** says why, as for a file that is no archive of those formats,
+and closing it goes back to the tree.
+
+The files of an archive opened are copied into its side's temporary file, after
+those already there, and stay there until **binate** exits. Opening the archive
+again, on either side, shows it at once, without reading it again, unless its
+file has changed since, by its size, its modification time or, in a git revision
+or the index, its blob. A file on disk is also told by its inode and change
+time, as a file copied over it with **cp -p** may keep its size and modification
+time. An archive inside another is read again once the other is, as it may have
+changed and kept all three. A read that fails, or is stopped, frees the space it
+took. Each side, **/dev/null** too, as a commit's trees may put a revision in
+its place, creates its temporary file at the start, before Landlock applies, as
+the restricted process can't create one later. If that fails, opening an archive
+on that side says why, while the rest of **binate** works as before.
+
+The comparison opened compares what the tree did, as chosen with **c**, and also
+what the tree was asked to compare but its sides didn't record, as owners and
+times between two archives opened from git revisions. A tree comparing nothing,
+as with **--compare none** or with everything turned off with **c**, opens
+comparisons comparing nothing. An archive opened opposite a side of git has the
+modes git records, as one given has (see
+[Tar entries and metadata](#tar-entries-and-metadata)). Files in a directory
+opened on disk can be edited, as in the tree it was opened from, and a file
+edited is compared again in that tree too, as in each it was opened from in
+turn. The header above the boxes still says what the sides given are.
+
 ## Diff view
 
 The diff view shows two files side by side, each in a box titled with its path
@@ -1233,7 +1295,10 @@ there, the error shown), and a file that is now gone, or no longer UTF-8 within
 the size limit, shows that instead of its old contents. In the tree, the entry
 is compared again in the scan's mode, after a running scan finishes, and its
 mark and those of the directories above it follow: it may become identical,
-different, unverified, or one-sided if the file was deleted.
+different, unverified, or one-sided if the file was deleted. Where one side's
+directory is inside the other's, as when comparing **base** with **base/a**, the
+other side's entry that is the same file is compared again too, also where a
+side is named through a symlink.
 
 The editor is not restricted, and follows symlinks like any program, each time
 it opens or saves the file. Starting it in the directory the parent checked
@@ -1482,8 +1547,10 @@ The child restricts itself with Landlock before it reads any input:
   read before the restriction when a disk side is shown. A work-tree
   comparison also reads the user's global Git ignore configuration and rules
   before restricting access.
-- The child opens the archive and its temporary file before applying Landlock.
-  These open files need no additional rules. The child detects the format,
+- The child opens the archive and its temporary file before applying Landlock,
+  and a temporary file for each other side, **/dev/null** too, for archives
+  opened in the tree (see [Opening](#opening)). These open files need no
+  additional rules. The child detects the format,
   reads the entries and decompresses data after applying the sandbox.
 - With **-g** or a **git:** side, before applying the sandbox, the child
   resolves symlinks along each repository's starting directory, possibly
@@ -1540,6 +1607,14 @@ and older ones. On a kernel without seccomp filters, **binate** runs without
 one, without failing. **-v** reports whether the filter is active.
 
 ## Caveats
+
+A directory side is read by path each time an entry is read, as when its panels
+or diff are shown, and nothing is kept open from the scan. A tree changed while
+it is compared shows what is there when read. A directory replaced by a symlink
+since the scan is followed to where the symlink leads, which Landlock keeps
+within the sides. Edits are not affected, as the file to edit is reached from
+the side given without following symlinks, and refused through one. A git work
+tree is read from its top, kept open, without following symlinks.
 
 **binate** assumes an xterm-style terminal, which includes the Linux console,
 and always writes UTF-8, whatever the locale. The marks are ASCII, but the Help

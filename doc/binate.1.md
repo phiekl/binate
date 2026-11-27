@@ -108,6 +108,8 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **\***: Show or hide identical entries; while a filter is applied, switch it
   between all and diffs-only mode.
 - **Enter**: Open a pair of files in the diff view.
+- **o**: Open the selected directory or archive as a comparison of its own, on
+  either side or both. **Esc** goes back.
 - **F**: Filter by name.
 - **/**: Search names.
 - **c**: Choose what to compare.
@@ -116,7 +118,7 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **r**: Scan again.
 - **e**: Edit the selected file.
 - **Esc**: Close an action's result, end a search, clear a filter, or leave a
-  commit's trees.
+  commit's trees or a comparison opened.
 
 ### Diff view
 
