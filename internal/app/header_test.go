@@ -67,8 +67,20 @@ func TestHeader(t *testing.T) {
 			t.Errorf("right header link %q", c.Style.Link)
 		}
 	}
-	// One side alone, as none else is set, is still shown.
+	// What is compared in an archive follows it, the link still to the
+	// archive's file.
 	a := &App{screen: term.NewScreen(80, 10), Main: &sizeScreen{}, Styles: colors.Default()}
+	a.Header = view.Header{Sides: [2]view.HeaderSide{1: {Label: "(tar)", Path: "/a.tar", Inner: "two.tgz:app"}}}
+	a.drawMain()
+	p := view.Layout(80)
+	if line := strings.Split(a.screen.String(), "\n")[0]; strings.TrimSpace(line) != "(tar) /a.tar:two.tgz:app" {
+		t.Errorf("with a path in the archive %q", line)
+	}
+	if c := a.screen.Cell(p.RightBox+len(" (tar) /a.tar:"), 0); c.Style.Link != "'/a.tar'" {
+		t.Errorf("link of the path in the archive %q", c.Style.Link)
+	}
+	// One side alone, as none else is set, is still shown.
+	a = &App{screen: term.NewScreen(80, 10), Main: &sizeScreen{}, Styles: colors.Default()}
 	a.Header = view.Header{Sides: [2]view.HeaderSide{1: {Label: "(git)", Path: "/r"}}}
 	a.drawMain()
 	if line := strings.Split(a.screen.String(), "\n")[0]; strings.TrimSpace(line) != "(git) /r" {

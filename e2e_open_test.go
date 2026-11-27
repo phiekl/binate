@@ -8,7 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"pxy.se/go/binate/internal/ptytest"
 )
 
 // TestOpenNested checks archives opened in the tree, one inside another:
@@ -111,5 +115,68 @@ func TestOpenGit(t *testing.T) {
 	quit(t, pt, offset, "x")
 	if code := pt.Exit(); code != 0 {
 		t.Errorf("exit status %d", code)
+	}
+}
+
+// TestArchiveWithin checks what to compare in an archive given after it
+// and a colon, as the tree's titles show it: a directory in it, and an
+// archive in another, opened as the o key opens them, given with their
+// formats and as imaginate takes them.
+func TestArchiveWithin(t *testing.T) {
+	v1 := writeFiles(t, map[string]string{"app-1.0/same": "x\n", "app-1.0/changed": "one\n", "app-1.0/old": "o\n"})
+	v2 := writeFiles(t, map[string]string{"app-1.1/same": "x\n", "app-1.1/changed": "two\n", "app-1.1/new": "n\n", "app-1.1/extra": "e\n"})
+	tmp := t.TempDir()
+	one := writeFile(t, filepath.Join(tmp, "one.tar"), tarOf(t, v1, nil))
+	nest := writeFiles(t, nil)
+	writeFile(t, filepath.Join(nest, "two.tgz"), gzipped(t, tarOf(t, v2, nil)))
+	outer := writeFile(t, filepath.Join(tmp, "outer.zip"), zipOf(t, nest, nil))
+	for _, tc := range []struct {
+		name string
+		cmd  *exec.Cmd
+		want []string
+	}{
+		{"directories", binate(t, "tar:"+one+":app-1.0", "zip:"+outer+":two.tgz:app-1.1/"),
+			[]string{"[1 identical] [1 left] [2 right] [1 contents]", "one.tar:app-1.0 ", "zip:two.tgz:app-1.1 "}},
+		{"imaginate", imaginate(t, outer+":two.tgz:app-1.1", filepath.Join(v2, "app-1.1")),
+			[]string{"[4 identical]"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pt := ptytest.Open(t, 100, 30)
+			pt.Start(tc.cmd)
+			offset := pt.Wait(0, enterScreen)
+			for _, want := range tc.want {
+				pt.WaitScreen(100, 30, offset, want)
+			}
+			quit(t, pt, offset, "x")
+			if code := pt.Exit(); code != 0 {
+				t.Errorf("exit status %d", code)
+			}
+		})
+	}
+}
+
+// TestArchiveWithinErrors checks the errors of what to compare in an
+// archive.
+func TestArchiveWithinErrors(t *testing.T) {
+	dir := t.TempDir()
+	one := writeFile(t, filepath.Join(dir, "one.tar"), tarOf(t, writeFiles(t, map[string]string{"app/f": "x\n"}), nil))
+	for _, tc := range []struct {
+		args []string
+		want string
+		// popup is whether it fails reading, on the screen.
+		popup bool
+	}{
+		{[]string{"tar:" + one + ":none", dir}, one + ":none: no such file or directory", true},
+		{[]string{"tar:" + one + ":app/f", dir}, one + ":app/f: not a *archive by its start", true},
+		{[]string{"tar:" + one + ":app/f:x", dir}, one + ":app/f: not a *archive by its start", true},
+		{[]string{"tar:" + dir + "/none.tar:app", dir}, dir + "/none.tar:app: no such file", false},
+	} {
+		code, out := failing(t, binateWithin(t, 10*time.Second, tc.args...), tc.popup)
+		// A * stands for the formats, in order, as they are added to.
+		start, end, _ := strings.Cut(tc.want, "*")
+		at := strings.Index(out, start)
+		if code != 2 || at < 0 || !strings.Contains(out[at:], end) {
+			t.Errorf("%q: exit status %d, output %q, want %q", tc.args, code, out, tc.want)
+		}
 	}
 }

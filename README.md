@@ -98,6 +98,9 @@ binate keeps the archived file contents in an unnamed temporary file in
 `TMPDIR` (default `/tmp`) and uses the metadata the archive records. Run binate
 as `imaginate` to detect archive formats automatically and omit the prefixes.
 
+Append `:path` to an archive argument to compare a directory inside it, as in
+`tar:app-1.0.tar.gz:app-1.0`. The path can also name a nested archive.
+
 Press `o` on a directory or an archive to open it as a comparison of its own,
 on either side or both, and `Esc` to go back. An archive inside an archive opens
 the same way, and a release tarball's versioned top directory can be compared
@@ -180,7 +183,7 @@ $ binate git:~/src/project@v1.0 /mnt/project
 ```
 
 Compare a release archive with its source tree or compare a remote host's
-`/etc` with your local copy.
+`/etc` with your local copy:
 
 ```
 $ binate tar:app-1.0.tar.gz ~/src/app
@@ -188,10 +191,16 @@ $ binate zip:app-1.0.zip ~/src/app
 $ binate tar:<(ssh host tar -C /etc -c .) /etc
 ```
 
-Compare a tarball and a zip archive with automatic format detection.
+Compare a tarball and a zip archive with automatic format detection:
 
 ```
 $ imaginate app-1.0.tar.gz app-1.1.zip
+```
+
+Compare two releases by selecting the versioned directory in each tarball:
+
+```
+$ imaginate app-1.0.tar.gz:app-1.0 app-1.1.tar.gz:app-1.1
 ```
 
 Press `?` to list the current screen's key bindings, or run `binate --help` to

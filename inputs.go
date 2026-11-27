@@ -50,9 +50,12 @@ type input struct {
 	format string
 	// repo is the directory a side of git in another repository than the
 	// current one is found from, and at where the argument's @ before
-	// what to compare is, else -1.
-	repo string
-	at   int
+	// what to compare is, else -1. Of an archive, at is where the colon
+	// after its file is, else -1, and inner what follows, what to compare
+	// in it (see child.within).
+	repo  string
+	at    int
+	inner string
 }
 
 // isGit reports whether the side is of git: a revision, a work tree or an
@@ -328,6 +331,10 @@ func parseInputs(left, right string, git, archives bool, base string) (inputs, e
 		case !git && !ok:
 			onDisk[i] = true
 			continue
+		case !git && archives && name != gitBackend && archiveFormats[name].Read == nil && splitArchive(arg, 0, false) >= 0:
+			// A path, of an archive and what to compare in it.
+			onDisk[i] = true
+			continue
 		case !git && archiveFormats[name].Read != nil:
 			side, err := statArchive(arg, name)
 			if err != nil {
@@ -428,10 +435,17 @@ func resolveInputs(left, right string, archives bool) (inputs, error) {
 // or /dev/null, the null device by any name, as a symlink to it, which is
 // checked without opening it. With archives, a file or a pipe is an
 // archive, of a format the child tells by its start. Anything else is
-// refused, a file too without archives.
+// refused, a file too without archives. With archives, a path that names
+// nothing may be an archive's, followed by a colon and what to compare in
+// it (see splitArchive).
 func statInput(path string, archives bool) (input, error) {
 	info, err := os.Stat(path)
-	switch {
+	switch at := -1; {
+	case err != nil && archives:
+		if at = splitArchive(path, 0, false); at >= 0 {
+			return input{path: path[:at], kind: inputArchive, at: at, inner: path[at+1:]}, nil
+		}
+		fallthrough
 	case err != nil:
 		return input{}, fmt.Errorf("%s: %w", path, files.UnwrapPath(err))
 	case info.IsDir():
@@ -455,7 +469,8 @@ func archivePath(arg, backend string) string {
 }
 
 // statArchive returns the side of backend, an archive's, arg names: a file,
-// or a pipe, as from a process substitution, following symlinks. A
+// or a pipe, as from a process substitution, following symlinks, maybe
+// followed by a colon and what to compare in it (see splitArchive). A
 // directory, a device or a socket is refused.
 func statArchive(arg, backend string) (input, error) {
 	path := archivePath(arg, backend)
@@ -465,6 +480,9 @@ func statArchive(arg, backend string) (input, error) {
 	info, err := os.Stat(path)
 	switch {
 	case err != nil:
+		if at := splitArchive(arg, len(backend)+1, true); at >= 0 {
+			return input{path: archivePath(arg[:at], backend), kind: inputArchive, format: backend, at: at, inner: arg[at+1:]}, nil
+		}
 		return input{}, fmt.Errorf("%s: %w", path, files.UnwrapPath(err))
 	case info.Mode().IsRegular() || info.Mode()&fs.ModeNamedPipe != 0:
 		return input{path: path, kind: inputArchive, format: backend, at: -1}, nil
@@ -472,6 +490,25 @@ func statArchive(arg, backend string) (input, error) {
 		return input{}, fmt.Errorf("%s: a directory: give it without the %s: prefix", path, backend)
 	}
 	return input{}, fmt.Errorf("%s: not a file or a pipe, which %s: reads an archive from", path, backend)
+}
+
+// splitArchive returns where the colon after an archive's file is in
+// arg, the file starting at start, with a leading "~" expanded if expand:
+// the last colon with a file or a pipe before it, else -1. What follows is
+// what to compare in the archive, as the tree's titles show it (see
+// child.within). An argument that names a file whole is never split,
+// which allows a colon in an archive's name.
+func splitArchive(arg string, start int, expand bool) int {
+	for at := strings.LastIndexByte(arg, ':'); at > start; at = strings.LastIndexByte(arg[:at], ':') {
+		path := arg[start:at]
+		if expand {
+			path = expandHome(path)
+		}
+		if info, err := os.Stat(path); err == nil && (info.Mode().IsRegular() || info.Mode()&fs.ModeNamedPipe != 0) {
+			return at
+		}
+	}
+	return -1
 }
 
 // isNull reports whether info is of the null device, character device 1:3
@@ -509,10 +546,13 @@ func decodeInputs(left, right, code string, git, archives bool) (inputs, error) 
 	for i, text := range []string{atL, atR} {
 		k := strings.IndexByte(inputCodes, kinds[i])
 		at, err := strconv.Atoi(text)
-		if k < 0 || err != nil || at < -1 || at >= len(args[i]) || at >= 0 && (args[i][at] != '@' || at < repoStart(args[i], git)) {
+		if k < 0 || err != nil || at < -1 || at >= len(args[i]) {
 			return inputs{}, fmt.Errorf("invalid input kinds %q", code)
 		}
 		kind := inputKind(k)
+		if kind != inputArchive && at >= 0 && (args[i][at] != '@' || at < repoStart(args[i], git)) {
+			return inputs{}, fmt.Errorf("invalid input kinds %q", code)
+		}
 		switch {
 		case kind == inputGit || kind == inputWorkTree || kind == inputIndex:
 			sides[i] = gitSide(args[i], at, git)
@@ -521,21 +561,46 @@ func decodeInputs(left, right, code string, git, archives bool) (inputs, error) 
 				return inputs{}, fmt.Errorf("invalid input kinds %q", code)
 			}
 			continue
+		case kind == inputArchive:
+			side, ok := decodeArchive(args[i], at, git, archives)
+			if !ok {
+				return inputs{}, fmt.Errorf("invalid input kinds %q", code)
+			}
+			sides[i] = side
+			continue
 		case at >= 0:
 			return inputs{}, fmt.Errorf("invalid input kinds %q", code)
-		case kind == inputArchive:
-			switch name, ok := backendOf(args[i]); {
-			case !ok && archives && !git:
-				// Of a format the child tells by its start.
-				sides[i] = input{path: args[i], kind: kind, at: -1}
-			case git || !ok || archiveFormats[name].Read == nil:
-				return inputs{}, fmt.Errorf("invalid input kinds %q", code)
-			default:
-				sides[i] = input{path: archivePath(args[i], name), kind: kind, format: name, at: -1}
-			}
-			continue
 		}
 		sides[i] = input{path: args[i], kind: kind, at: -1}
 	}
 	return inputs{left: sides[0], right: sides[1]}, nil
+}
+
+// decodeArchive returns the side of an archive arg names, with the colon
+// after its file at at, or -1, as parseInputs found it, and whether it can
+// be one: given with the backend of an archive, as its format, or with
+// archives, without, and never with git. Without, one that starts as a
+// backend's name is one parseInputs found a file before a colon of, and
+// may still name a file whole.
+func decodeArchive(arg string, at int, git, archives bool) (input, bool) {
+	name, ok := backendOf(arg)
+	typed := ok && archiveFormats[name].Read != nil
+	if git || !typed && (!archives || ok && name == gitBackend) {
+		return input{}, false
+	}
+	side := input{path: arg, kind: inputArchive, at: at}
+	start := 0
+	if typed {
+		side.format, start = name, len(name)+1
+	}
+	if at >= 0 {
+		if at <= start || arg[at] != ':' {
+			return input{}, false
+		}
+		side.path, side.inner = arg[:at], arg[at+1:]
+	}
+	if typed {
+		side.path = expandHome(side.path[start:])
+	}
+	return side, true
 }

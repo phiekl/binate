@@ -33,7 +33,9 @@ tree, or one of the following.
 - **zip:**_file_ selects a zip archive.
 
 Either archive format accepts a file or a pipe, as in
-**tar:<(ssh host tar -C /etc -c .)**. Use **imaginate old.tar.gz new.zip** to
+**tar:<(ssh host tar -C /etc -c .)**. A colon and a path after an archive
+compare a directory or an archive in it instead, as in
+**tar:app-1.0.tar:app-1.0**. Use **imaginate old.tar.gz new.zip** to
 compare tar and zip archives without prefixes. **imaginate** rejects **-g**,
 **--cached** and **-C**. Use **diff**(1) to compare individual files.
 

@@ -333,9 +333,10 @@ type Header struct {
 	Home string
 }
 
-// HeaderSide is what a side is: Label says what Path is.
+// HeaderSide is what a side is: Label says what Path is, and Inner what
+// is compared in it, if not all of it, as a path in an archive.
 type HeaderSide struct {
-	Label, Path string
+	Label, Path, Inner string
 }
 
 // IsZero reports whether h has nothing to show.
@@ -345,7 +346,8 @@ func (h Header) IsZero() bool {
 
 // DrawHeader draws h in the top row, each side above its box, its path
 // shortened in the middle if it doesn't fit, and linked to in full, quoted
-// for the shell as the panels' paths are.
+// for the shell as the panels' paths are. What is compared in it follows a
+// colon, outside the link's target.
 func DrawHeader(s *term.Screen, h Header, st colors.Styles) {
 	s.Fill(0, 0, s.W, st.Plain)
 	p := Layout(s.W)
@@ -366,6 +368,10 @@ func DrawHeader(s *term.Screen, h Header, st colors.Styles) {
 		esc := st.Escape
 		style.Link = display.ShellQuote(side.Path)
 		esc.Link = style.Link
-		s.Text(x, 0, room, ShortenMiddle(display.Name(HomePath(side.Path, h.Home)), room), style, esc)
+		name := display.Name(HomePath(side.Path, h.Home))
+		if side.Inner != "" {
+			name = append(append(name, display.Plain(":")...), display.Name(side.Inner)...)
+		}
+		s.Text(x, 0, room, ShortenMiddle(name, room), style, esc)
 	}
 }

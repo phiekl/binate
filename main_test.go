@@ -5,9 +5,11 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -25,6 +27,7 @@ import (
 	llsyscall "github.com/landlock-lsm/go-landlock/landlock/syscall"
 	"golang.org/x/sys/unix"
 
+	"pxy.se/go/binate/internal/app"
 	"pxy.se/go/binate/internal/args"
 	"pxy.se/go/binate/internal/formats/archive"
 	"pxy.se/go/binate/internal/ptytest"
@@ -419,6 +422,181 @@ func TestDetectFormat(t *testing.T) {
 	p := &replay{src: bytes.NewReader(big)}
 	if got, err := detectFormat(p.start); got != "" || err != errDetectLimit || len(p.buf) > archive.DetectLimit+4096 {
 		t.Errorf("past the limit, from a pipe: %q, %v, %d bytes kept", got, err, len(p.buf))
+	}
+}
+
+// TestReadStatusWithin checks that the loading box's bar counts an
+// archive read in another, as a colon path opens it, in the amount read
+// and the total.
+func TestReadStatusWithin(t *testing.T) {
+	inner := tarOf(t, writeFiles(t, map[string]string{"app/f": strings.Repeat("x", 4096)}), nil)
+	dir := writeFiles(t, nil)
+	writeFile(t, filepath.Join(dir, "inner.tar"), inner)
+	outer := tarOf(t, dir, nil)
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &child{archives: [2]*os.File{os.Stdin}, sizes: [2]int64{int64(len(outer))}}
+	c.blobs[0] = blob
+	root, err := archiveFormats["tar"].Read(bytes.NewReader(outer), blob, "outer.tar", &c.progress[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if _, err := c.within(0, root, "inner.tar:app"); err != nil {
+		t.Fatal(err)
+	}
+	st := c.readStatus()
+	if want := int64(len(outer) + len(inner)); st.Total != want {
+		t.Errorf("total %d, want %d", st.Total, want)
+	}
+	if outerRead := c.progress[0].Read(); st.Read <= outerRead || st.Read > st.Total {
+		t.Errorf("read %d, of the outer archive %d, of %d", st.Read, outerRead, st.Total)
+	}
+}
+
+// TestWithinStopped checks that an archive read in another, as a colon
+// path opens it, is stopped as the other side fails, which closing the
+// side's file doesn't do once its archive is read.
+func TestWithinStopped(t *testing.T) {
+	inner := tarOf(t, writeFiles(t, map[string]string{"app/f": "data"}), nil)
+	dir := writeFiles(t, nil)
+	writeFile(t, filepath.Join(dir, "inner.tar"), inner)
+	outer := tarOf(t, dir, nil)
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	c := &child{blobs: [2]*os.File{blob}, stops: [2]chan struct{}{make(chan struct{})}}
+	root, err := archiveFormats["tar"].Read(bytes.NewReader(outer), blob, "outer.tar", &c.progress[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	close(c.stops[0])
+	if r, err := c.within(0, root, "inner.tar:app"); !errors.Is(err, errStopped) {
+		t.Errorf("stopped: root returned %t, error %v", r != nil, err)
+	}
+}
+
+// TestWithinPaths checks where a colon path in an archive ends: a ".."
+// after a colon stays in the archive before it, and an entry by the whole
+// name that can't be read fails rather than another being opened.
+func TestWithinPaths(t *testing.T) {
+	inner := tarOf(t, writeFiles(t, map[string]string{"app/f": "inner"}), nil)
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, hdr := range []*tar.Header{
+		{Name: "inner.tar", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(inner))},
+		{Name: "app/g", Typeflag: tar.TypeReg, Mode: 0o644},
+		{Name: "broken.tar:app", Typeflag: tar.TypeLink, Linkname: "nowhere"},
+		{Name: "broken.tar:inner.tar", Typeflag: tar.TypeLink, Linkname: "nowhere"},
+		{Name: "app:/f", Typeflag: tar.TypeReg, Mode: 0o644},
+		{Name: "link.tar", Typeflag: tar.TypeSymlink, Linkname: "inner.tar"},
+		{Name: "broken.tar", Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(inner))},
+	} {
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Size > 0 {
+			if _, err := tw.Write(inner); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	c := &child{blobs: [2]*os.File{blob}}
+	root, err := archiveFormats["tar"].Read(bytes.NewReader(buf.Bytes()), blob, "outer.tar", &c.progress[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	for inner, want := range map[string]string{
+		"inner.tar:app/..":       "app",
+		"inner.tar:x/../app":     "f",
+		"inner.tar:x/../../app/": "f",
+		"app/../app":             "g",
+	} {
+		r, err := c.within(0, root, inner)
+		if err != nil {
+			t.Errorf("%s: %v", inner, err)
+			continue
+		}
+		if names, err := r.ReadDir(""); err != nil || !slices.Equal(names, []string{want}) {
+			t.Errorf("%s: %q, %v, want %q", inner, names, err, want)
+		}
+	}
+	for _, inner := range []string{"broken.tar:app", "broken.tar:inner.tar:app"} {
+		if r, err := c.within(0, root, inner); err == nil || !strings.Contains(err.Error(), "nowhere") {
+			t.Errorf("%s, an entry that can't be read: root returned %t, error %v", inner, r != nil, err)
+		}
+	}
+	// Without an entry before a colon, a name ".." takes the colon from
+	// names nothing, rather than what is left of it.
+	for _, inner := range []string{"missing.tar:x/..", "missing.tar:x/../app"} {
+		if r, err := c.within(0, root, inner); !errors.Is(err, unix.ENOENT) {
+			t.Errorf("%s: root returned %t, error %v", inner, r != nil, err)
+		}
+	}
+	// One before a colon that is no file is said to be no archive, a
+	// directory before a colon that ends the path too.
+	for inner, at := range map[string]string{
+		"app:x/..":       "outer.tar:app",
+		"link.tar:app":   "outer.tar:link.tar",
+		"inner.tar:app:": "outer.tar:inner.tar:app",
+	} {
+		r, err := c.within(0, root, inner)
+		if re := (*app.ReadError)(nil); !errors.As(err, &re) || re.Path != at || re.Err.Error() != "not an archive" {
+			t.Errorf("%s: root returned %t, error %v, want %s not an archive", inner, r != nil, err, at)
+		}
+	}
+	// The header shows what was opened, as the tree's titles do, an
+	// entry by the whole name too.
+	r, err := c.within(0, root, "app:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.in = inputs{left: input{path: "outer.tar", kind: inputArchive, format: "tar", at: 9, inner: "app:"}}
+	c.read[0] = r
+	if h := c.header(); h.Sides[0].Inner != "app:" || r.Path("") != "outer.tar:app:" {
+		t.Errorf("header %+v, title %q", h.Sides[0], r.Path(""))
+	}
+}
+
+// TestShowInner checks that what to compare in an archive is shown, while
+// it is read and above a side opposite git, as the tree's titles show it.
+func TestShowInner(t *testing.T) {
+	for inner, want := range map[string]string{
+		"":                  "",
+		"app":               "app",
+		"./app//src/":       "app/src",
+		"two.tgz:app-1.1/":  "two.tgz:app-1.1",
+		"/boot.tar.gz:../x": "boot.tar.gz:x",
+		"inner.tar:":        "inner.tar",
+	} {
+		if got := showInner(inner); got != want {
+			t.Errorf("showInner(%q) = %q, want %q", inner, got, want)
+		}
+	}
+	c := &child{in: inputs{
+		left:  input{path: "/d", kind: inputDir, at: -1},
+		right: input{path: "/a.tar", kind: inputArchive, format: "tar", at: 6, inner: "./app/"},
+	}}
+	h := c.header()
+	if want := (view.HeaderSide{Label: "(tar)", Path: "/a.tar", Inner: "app"}); h.Sides[1] != want {
+		t.Errorf("header %+v, want %+v", h.Sides[1], want)
+	}
+	if h.Sides[0].Inner != "" {
+		t.Errorf("header of a directory %+v", h.Sides[0])
 	}
 }
 
@@ -1414,9 +1592,68 @@ func TestInputsEncode(t *testing.T) {
 	for _, tc := range []struct {
 		left          string
 		git, archives bool
-	}{{archive, false, false}, {archive, true, true}, {"foo:" + archive, false, true}, {"git:" + archive, false, true}} {
+	}{{archive, false, false}, {archive, true, true}, {"git:" + archive, false, true}} {
 		if _, err := decodeInputs(tc.left, other, "ad,-1,-1", tc.git, tc.archives); err == nil {
 			t.Errorf("decoded %q as a side of an archive, with --git %v, as imaginate %v", tc.left, tc.git, tc.archives)
+		}
+	}
+	// What to compare in an archive follows it and a colon, given with
+	// its format or as imaginate takes it, the archive the last colon
+	// with a file before it ends, as a colon in its name allows.
+	colon := filepath.Join(dir, "v:1.tar")
+	if err := os.WriteFile(colon, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		arg         string
+		archives    bool
+		path, inner string
+		format, enc string
+	}{
+		{"tar:" + archive + ":app-1.0/src", false, archive, "app-1.0/src", "tar", fmt.Sprintf("ad,%d,-1", len("tar:"+archive))},
+		{"zip:" + archive + ":a.tgz:b:c", false, archive, "a.tgz:b:c", "zip", fmt.Sprintf("ad,%d,-1", len("zip:"+archive))},
+		{"tar:" + colon + ":x", false, colon, "x", "tar", fmt.Sprintf("ad,%d,-1", len("tar:"+colon))},
+		{"tar:" + colon, false, colon, "", "tar", "ad,-1,-1"},
+		{archive + ":app", true, archive, "app", "", fmt.Sprintf("ad,%d,-1", len(archive))},
+	} {
+		in, err := parseInputs(tc.arg, other, false, tc.archives, "")
+		if err != nil {
+			t.Errorf("%q: %v", tc.arg, err)
+			continue
+		}
+		if in.left.path != tc.path || in.left.inner != tc.inner || in.left.format != tc.format || in.encode() != tc.enc {
+			t.Errorf("%q: %+v, encoded %q", tc.arg, in.left, in.encode())
+		}
+		if got, err := decodeInputs(tc.arg, other, in.encode(), false, tc.archives); err != nil || got != in {
+			t.Errorf("%q: decoded %+v, %v, want %+v", tc.arg, got, err, in)
+		}
+	}
+	for _, arg := range []string{"tar:" + dir + ":x", "tar:" + archive + "x:y", "foo:" + archive + ":x"} {
+		if in, err := parseInputs(arg, other, false, false, ""); err == nil {
+			t.Errorf("%q: %+v", arg, in.left)
+		}
+	}
+	// As imaginate, a side that starts as a backend's name is taken
+	// only split, and of git never.
+	if _, err := parseInputs("a:"+archive, other, false, true, ""); err == nil || !strings.Contains(err.Error(), "unknown backend") {
+		t.Errorf("an unknown backend as imaginate: %v", err)
+	}
+	// A file of that name, though, is taken whole, as a file before a
+	// colon has the side taken as a path.
+	t.Chdir(dir)
+	for _, name := range []string{"a.tar", "a.tar:src"} {
+		if err := os.WriteFile(name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if in, err := parseInputs("a.tar:src", other, false, true, ""); err != nil || in.left.path != "a.tar:src" || in.left.at >= 0 {
+		t.Errorf("a file named as split: %+v, %v", in.left, err)
+	} else if got, err := decodeInputs("a.tar:src", other, in.encode(), false, true); err != nil || got != in {
+		t.Errorf("a file named as split: decoded %+v, %v, want %+v", got, err, in)
+	}
+	for _, code := range []string{fmt.Sprintf("ad,%d,-1", len("git:"+archive)), "ad,3,-1", "ad,0,-1"} {
+		if _, err := decodeInputs("git:"+archive+":x", other, code, false, true); err == nil {
+			t.Errorf("decoded git: as a side of an archive, as %q", code)
 		}
 	}
 	if in, err := parseInputs(dir, "/dev/null", false, true, ""); err != nil || in.encode() != "dn,-1,-1" {

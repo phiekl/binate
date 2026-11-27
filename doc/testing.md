@@ -83,11 +83,25 @@ waits for it.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
 - **Inputs:** Child input encoding preserves explicit `tar:` and `zip:`
-  sides. The default path mode refuses bare files, pipes, FIFOs and
-  `/dev/zero` without waiting. A bare `/dev/null` path or symlink represents
-  an empty tree opposite a directory or revision. It is refused on both
-  sides. The combined archive size is known for regular files, including
-  zero-length files. A pipe makes the total unknown.
+  sides, and a colon and a path after an archive, split at the last colon
+  with a file before it, as one in the archive's name allows, with or
+  without a prefix. A side as `imaginate` takes it that starts as an unknown
+  backend's name is taken only with a file before a colon, whole if a file
+  has its whole name, and one of `git:` never. The default path mode refuses
+  bare files, pipes, FIFOs and `/dev/zero` without waiting. A bare
+  `/dev/null` path or symlink represents an empty tree opposite a directory or
+  revision. It is refused on both sides. The combined archive size is known
+  for regular files, including zero-length files. A pipe makes the total
+  unknown.
+  An archive read in another for a colon path adds its size to the total and
+  what is read of it to the amount read, and is stopped as the other side
+  fails. The path is shown cleaned while it is read, and in the header
+  opposite git as the tree's titles show what was opened, an entry with a
+  colon in its name too. A `..` after a colon stays in the archive before
+  it, and names nothing without one. An entry by the whole name, or by a
+  name before a colon, that can't be read fails rather than one before
+  another colon being opened. A directory or a symlink before a colon, a
+  trailing one too, is said to be no archive.
 
   As `imaginate`, the child detects bare archive files. Directories,
   `/dev/null` and explicit prefixes work as in `binate`. Detection recognises
@@ -186,6 +200,11 @@ waits for it.
   it is copied, fails before any entry is read from the copy. /dev/null has a
   temporary file for an archive opened in its place, as in a commit's trees,
   and a side without one fails to open one instead of opening nothing.
+- **Within archives:** a directory in a tar archive is compared with a
+  directory in a gzipped tar archive inside a zip archive, given after colons,
+  and the titles show them. As `imaginate`, without prefixes, that directory
+  compares the same as its tree. A path naming nothing, or a file that is no
+  archive, fails in the popup, and a missing archive before the screen opens.
 
 ## Package tests
 
@@ -412,8 +431,10 @@ waits for it.
   Help navigation and closing without passing the key through, and Esc clearing
   the filter. Both screens leave q, Space and Backspace unbound. A commit's
   screen shows the header of the side whose commit it is above both boxes, and
-  going back restores the previous header. The commit picker opens a shared
-  commit directly and lists the available sides when a choice is needed.
+  going back restores the previous header. The header shows a path compared
+  in an archive after a colon, linking to the archive's file. The commit
+  picker opens a shared commit directly and lists the available sides when a
+  choice is needed.
   Attribute tests cover ignoring owners and times beside git and omitting
   modes or owners absent from an archive.
 

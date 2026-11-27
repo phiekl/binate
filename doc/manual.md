@@ -62,6 +62,21 @@ as **<(**_command_**)** as an archive. [Imaginate](#imaginate) also accepts
 these inputs without a prefix. Other devices and sockets are refused without
 opening them.
 
+An archive may be followed by a colon and a path in it, compared in place of
+the whole archive, as **tar:app-1.0.tar:app-1.0**. The path names a directory or
+a file read as an archive, which may be followed by another colon and a path in
+that, as in **zip:fw.zip:boot.tar.gz:etc**. This compares what **o** opens (see
+[Opening](#opening)), written as the tree's titles show it. The archive's file
+ends at the last colon with a file or a pipe before it, unless the whole
+argument names something that exists (see [Caveats](#caveats)). A path in an
+archive is taken whole if the archive has an entry by that name, even one that
+can't be read, and else ends at the last colon with an entry before it, which
+must be an archive. A **..** after a colon stays in the archive before it, as
+**a.tar:app/..** names the top of **a.tar**, and names nothing without one.
+**imaginate** takes the same form without a prefix, as in **imaginate
+app-1.0.tar:app-1.0 app-1.1.tar:app-1.1**. If the path names nothing, or a file
+that is no archive, reading fails as for an archive that can't be read.
+
 An input may be named by a file descriptor **binate** inherits, as **/dev/fd/3**
 given with **3<**_directory_, and is then the directory that descriptor is open
 on. Descriptors keep their numbers in the child, and those **binate** passes it
@@ -71,14 +86,16 @@ Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
 **-** and **.**, as a URL's scheme is. The backends are **git**, **tar** and
-**zip**, and any other name is an error. A path of that form, as a directory
-named **notes:old**, is given as **./notes:old**. A revision of the current
-repository, as **HEAD:src**, takes **-g**. With **git:**, the rest names a
-repository's directory and, after an **@**, a revision, its work tree or its
-index (see [Other repositories](#other-repositories)). With **tar:** or
-**zip:**, it names a file or pipe holding a tar or zip archive (see [Tar
-archives](#tar-archives) and [Zip archives](#zip-archives)). Either side can
-use any of these prefixes, a directory path or **/dev/null**.
+**zip**, and any other name is an error. As **imaginate**, an archive with a
+path in it, as **app-1.0.tar:app-1.0**, is taken as a path instead where a file
+**app-1.0.tar** exists. A path of that form, as a directory named **notes:old**,
+is given as **./notes:old**. A revision of the current repository, as
+**HEAD:src**, takes **-g**. With **git:**, the rest names a repository's
+directory and, after an **@**, a revision, its work tree or its index (see
+[Other repositories](#other-repositories)). With **tar:** or **zip:**, it names
+a file or pipe holding a tar or zip archive (see [Tar archives](#tar-archives)
+and [Zip archives](#zip-archives)). Either side can use any of these prefixes,
+a directory path or **/dev/null**.
 
 ## Options
 
@@ -180,11 +197,12 @@ what each side is, above its box, unless the terminal is too short to spare it.
 A side in a repository shows **(git)** and the repository's work tree, or its
 git directory if it is bare, linked to in full as the panels' paths are, even
 where both sides are in the same repository. A directory or **/dev/null**
-opposite it shows **(dir)** or **(nothing)** and its path. A commit's message,
-stat or trees show the repository of the side it is of above both boxes. A
-revision naming a commit or a tag compares its tree, and one naming a path, as
-**HEAD:src**, the tree there. A revision naming a file, as **HEAD:README**, is
-refused.
+opposite it shows **(dir)** or **(nothing)** and its path, and an archive its
+format and its file, with the path compared in it after a colon. A commit's
+message, stat or trees show the repository of the side it is of above both
+boxes. A revision naming a commit or a tag compares its tree, and one naming a
+path, as **HEAD:src**, the tree there. A revision naming a file, as
+**HEAD:README**, is refused.
 
 **binate** reads the repository itself, without running git: loose objects,
 packs and alternates, in either object format, SHA-1 or SHA-256. As in Git, an
@@ -529,12 +547,13 @@ tree.
 
 The child reads the archive before scanning the tree. The loading box shows
 elapsed time, the entry count, the bytes read and the current path. It also
-shows a progress bar and total size when the total is known. The child keeps
-entry metadata in memory and copies file contents into an unnamed temporary
-file in **TMPDIR** (default **/tmp**). Its disk usage is roughly the size of
-the uncompressed contents, with holes for blocks of zeros. The kernel frees
-it when **binate** exits. For a large archive, consider a different **TMPDIR**
-such as **/var/tmp** if **/tmp** is backed by memory.
+shows a progress bar and total size when the total is known. An archive in it,
+given after a colon, adds its size to the total once it starts being read. The
+child keeps entry metadata in memory and copies file contents into an unnamed
+temporary file in **TMPDIR** (default **/tmp**). Its disk usage is roughly the
+size of the uncompressed contents, with holes for blocks of zeros. The kernel
+frees it when **binate** exits. For a large archive, consider a different
+**TMPDIR** such as **/var/tmp** if **/tmp** is backed by memory.
 
 A read error opens a box titled **Unable to read the left side** or **Unable
 to read the right side**. Pressing any key closes the box, prints the error
@@ -1148,7 +1167,8 @@ their own. Open **app-1.0/** on the left, then **app-1.1/** on the right, to
 compare the two releases directly. An archive stored inside one given opens on
 its side alone, to be compared with an extracted copy given on the other side.
 Whatever is opened can be opened in turn, as a zip archive inside a tar archive
-inside another.
+inside another. The same can be given on the command line, after the archive and
+a colon (see [Inputs](#inputs)).
 
 An archive is read as one given is (see [Reading archives](#reading-archives)),
 with the loading box showing how far. **Esc** stops reading and goes back. A
@@ -1615,6 +1635,13 @@ since the scan is followed to where the symlink leads, which Landlock keeps
 within the sides. Edits are not affected, as the file to edit is reached from
 the side given without following symlinks, and refused through one. A git work
 tree is read from its top, kept open, without following symlinks.
+
+Prefix a filename with **./** to prevent its first colon from being interpreted
+as a backend prefix. The archive selector rules still apply. If the whole path
+exists, it takes precedence. Otherwise, the last colon preceded by a regular
+file or pipe separates the archive from the path inside it. The header and
+loading box treat every colon in the path inside the archive as a separator
+until the archive has been read.
 
 **binate** assumes an xterm-style terminal, which includes the Linux console,
 and always writes UTF-8, whatever the locale. The marks are ASCII, but the Help
