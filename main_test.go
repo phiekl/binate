@@ -377,9 +377,9 @@ func TestDetectFormat(t *testing.T) {
 		{"cpio", cpioOf(t, dir), "cpio", ""},
 		{"initrd", append(cpioOf(t, dir), gzipped(t, cpioOf(t, dir))...), "cpio", ""},
 		{"gzipped cpio", gzipped(t, cpioOf(t, dir)), "cpio", ""},
-		{"tar of nothing", make([]byte, 10240), "", "not a cpio, tar or zip archive by its start: give its format, as cpio:, tar: or zip: before it"},
-		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, tar or zip archive"},
-		{"text", []byte("hello\n"), "", "not a cpio, tar or zip archive"},
+		{"tar of nothing", make([]byte, 10240), "", "not a cpio, tar, uki or zip archive by its start: give its format, as cpio:, tar:, uki: or zip: before it"},
+		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, tar, uki or zip archive"},
+		{"text", []byte("hello\n"), "", "not a cpio, tar, uki or zip archive"},
 		{"empty", nil, "", "empty, not an archive"},
 	} {
 		got, err := detectFormat(func() io.Reader { return bytes.NewReader(tc.data) })
@@ -1607,6 +1607,11 @@ func TestInputsEncode(t *testing.T) {
 	in = gitIn("cpio:"+archive, other, false)
 	if in.left.kind != inputArchive || in.left.format != "cpio" || in.left.path != archive || in.encode() != "ad,-1,-1" {
 		t.Errorf("cpio side: %+v, encoded %q", in.left, in.encode())
+	}
+	// And of uki, as given with uki:.
+	in = gitIn("uki:"+archive, other, false)
+	if in.left.kind != inputArchive || in.left.format != "uki" || in.left.path != archive || in.encode() != "ad,-1,-1" {
+		t.Errorf("uki side: %+v, encoded %q", in.left, in.encode())
 	}
 	// Run as imaginate, a file is an archive whose format the child tells,
 	// taken without a backend only so run, and a side given with one is

@@ -43,6 +43,9 @@ type Format struct {
 	// format, reading as little of it as it needs to tell, which may be
 	// all of a compressed block.
 	Detect func(r io.Reader) bool
+	// Extension is what the names of its files end with, after a dot, if
+	// not the format's name, as "efi" of UKIs.
+	Extension string
 	// Select, of a format of several archives in one, as an initrd's,
 	// returns the Reader of those set selects, as "1" or "2-", or an error
 	// if set is no selection. It is nil for a format of one archive.

@@ -82,14 +82,14 @@ waits for it.
   confirms when git is installed.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
-- **Inputs:** Child input encoding preserves explicit `cpio:`, `tar:` and `zip:`
-  sides, and a colon and a path after an archive, split at the last colon with a
-  file before it, as one in the archive's name allows, with or without a prefix,
-  and an `@` and the archives to select of an initrd before them. A side as
-  `imaginate` takes it that starts as an unknown backend's name is taken only
-  with a file before a colon, whole if a file has its whole name, and one of
-  `git:` never. An `@` after a tar archive, or without archives after it, is
-  refused. The default path mode refuses bare files, pipes, FIFOs and
+- **Inputs:** Child input encoding preserves explicit `cpio:`, `tar:`, `uki:`
+  and `zip:` sides, and a colon and a path after an archive, split at the last
+  colon with a file before it, as one in the archive's name allows, with or
+  without a prefix, and an `@` and the archives to select of an initrd before
+  them. A side as `imaginate` takes it that starts as an unknown backend's name
+  is taken only with a file before a colon, whole if a file has its whole name,
+  and one of `git:` never. An `@` after a tar archive, or without archives after
+  it, is refused. The default path mode refuses bare files, pipes, FIFOs and
   `/dev/zero` without waiting. A bare `/dev/null` path or symlink represents an
   empty tree opposite a directory or revision. It is refused on both sides. The
   combined archive size is known for regular files, including zero-length files.
@@ -193,6 +193,12 @@ waits for it.
   after a colon, and in a tar archive. Tests reject directories, devices, an
   empty `cpio:` argument, invalid data, zero-byte input, a number past the
   last archive, a selection that isn't one, and an `@` after a tar archive.
+- **UKIs:** The tests compare a UKI with the files of its stub and sections,
+  initrds left packed, and with a UKI of another command line, and read one
+  from `/dev/fd/3`. `imaginate` tells a UKI by its start. Its gzipped initrd,
+  opened with `o`, or given after the image and a colon, compares with the
+  directory it was made of. Tests reject an empty `uki:` argument, with an
+  example of `.efi`, garbage, zero-byte input and a stub without a kernel.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -261,7 +267,8 @@ waits for it.
   unreadable files and directories, both modes, files spanning several blocks,
   a FIFO on either side (the scan must not block),
   devices, parsing `--compare` lists, reclassifying a scanned tree with other
-  attributes or quick mode without reading, ignoring entries on one side only or
+  attributes or quick mode without reading, quick mode leaving files of no
+  recorded mtime unverified, ignoring entries on one side only or
   of different types with what is below them, and reporting contents never read,
   each attribute compared or not, on files, symlinks and directories, the marks
   for each kind of difference, directories marked by their own attributes alone,
@@ -394,6 +401,22 @@ waits for it.
   times. Selected hard links keep their data even when the entry supplying it
   is excluded. Archive numbers past the last archive, invalid syntax and an
   empty selection are rejected.
+- **formats/uki:** A UKI reads as the stub, its `.sbat`, and the numbered
+  sections. Text sections are normalized, a command line one argument per
+  line, and other sections are kept as they are, the `.initrd` and `.ucode`
+  sections packed. The files record no mode, owner or times. The stub is the
+  one `pxy.se/go/uki` gives. A command line a stub could change is kept as it
+  is, and an addon reads without a kernel.
+
+  A UKI from a file and from a pipe read the same, with progress reaching
+  the size of a pipe, and of a file what is read of it. Reading rejects
+  zero-byte input, text, a PE image of no kernel, a truncated section and a
+  section name with a slash. Detection recognises a UKI, one whose symbol
+  table, its strings or the debug section names of them lie past what is
+  read, one whose symbol table lies past its end, and an addon, but not a
+  stub, a cpio archive or nothing.
+  Fuzzing checks that inputs are detected and read or rejected without a
+  panic, and walks each tree that reads.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field

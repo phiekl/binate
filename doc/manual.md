@@ -32,6 +32,7 @@ anything. The man page,
 - [Tar archives](#tar-archives)
 - [Zip archives](#zip-archives)
 - [Cpio archives and initrds](#cpio-archives-and-initrds)
+- [Unified kernel images](#unified-kernel-images)
 - [Imaginate](#imaginate)
 - [Comparing](#comparing)
 - [Tree view](#tree-view)
@@ -58,10 +59,10 @@ or **git diff** to compare individual files.
 appears as added or removed. Any path to the null device works, including a
 symlink. Only one side can be the null device.
 
-Use **cpio:**, **tar:** or **zip:** to identify a file, FIFO or process
-substitution such as **<(**_command_**)** as an archive. [Imaginate](#imaginate)
-also accepts these inputs without a prefix. Other devices and sockets are
-refused without opening them.
+Use **cpio:**, **tar:**, **uki:** or **zip:** to identify a file, FIFO or
+process substitution such as **<(**_command_**)** as an archive.
+[Imaginate](#imaginate) also accepts these inputs without a prefix. Other
+devices and sockets are refused without opening them.
 
 An archive may be followed by a colon and a path in it, compared in place of the
 whole archive, as **tar:app-1.0.tar:app-1.0**. The path names a directory or a
@@ -93,17 +94,19 @@ Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
 **-** and **.**, as a URL's scheme is. The backends are **git**, **cpio**,
-**tar** and **zip**, and any other name is an error. **imaginate** treats
-**app-1.0.tar:app-1.0** as a path inside **app-1.0.tar** when that archive
-exists and the full argument doesn't name an existing path. For a literal path
-with a colon, use a leading **./**, as in **./notes:old**. A revision of the
-current repository, as **HEAD:src**, takes **-g**. With **git:**, the rest names
-a repository's directory and, after an **@**, a revision, its work tree or its
-index (see [Other repositories](#other-repositories)). With **cpio:**, **tar:**
-or **zip:**, it names a file or pipe holding an archive of that format (see [Tar
-archives](#tar-archives), [Zip archives](#zip-archives) and [Cpio archives and
-initrds](#cpio-archives-and-initrds)). Either side can use any of these
-prefixes, a directory path or **/dev/null**.
+**tar**, **uki** and **zip**, and any other name is an error. **imaginate**
+treats **app-1.0.tar:app-1.0** as a path inside **app-1.0.tar** when that
+archive exists and the full argument doesn't name an existing path. For a
+literal path with a colon, use a leading **./**, as in **./notes:old**. A
+revision of the current repository, as **HEAD:src**, takes **-g**. With
+**git:**, the rest names a repository's directory and, after an **@**, a
+revision, its work tree or its index (see [Other
+repositories](#other-repositories)). With **cpio:**, **tar:**, **uki:** or
+**zip:**, it names a file or pipe holding an archive of that format (see [Tar
+archives](#tar-archives), [Zip archives](#zip-archives), [Cpio archives and
+initrds](#cpio-archives-and-initrds) and [Unified kernel
+images](#unified-kernel-images)). Either side can use any of these prefixes, a
+directory path or **/dev/null**.
 
 ## Options
 
@@ -753,16 +756,57 @@ an odc archive that stops unpacking.
 Every cpio entry records its mode, numeric owner and mtime to the second. When
 comparing an archive with disk, **binate** compares mtimes by their seconds.
 
+## Unified kernel images
+
+Use **uki:**_file_, as in **uki:/boot/efi/EFI/Linux/linux.efi**, to compare a
+unified kernel image from a file or a pipe. The same input combinations are
+available as for [tar archives](#tar-archives). A UKI is a PE image of a stub,
+normally systemd-stub, with sections holding the kernel and what it boots with,
+as its command line and initrds. **binate** shows its stub and sections as
+files, with initrds left packed.
+
+The file **stub** is the stub as it was before the UKI's sections were added,
+its header fields restored and any signature dropped. Its **.sbat** section is
+also the file **stub.sbat**. The UKI's own sections follow, numbered from 00 in
+their order, as **00.osrel**, **01.cmdline** and **02.linux**. A UKI of
+profiles has its section names several times, each under its own number. An
+addon of systemd-addon has no kernel and is read too. Any other PE image
+without a **.linux** section is an error, as is a section name that can't be a
+file's, as one with a slash.
+
+Text sections are shown as they are edited. **.osrel**, **.sbat** and
+**.uname** lose their trailing NULs and end with a newline. **.cmdline** has
+one argument per line, split as Linux splits it. A command line that a stub
+could change, as of control characters, bytes beyond ASCII or an unclosed
+quote, is shown as it is.
+
+The **.initrd** and **.ucode** sections are files of the archives as they are
+packed, and differ as a whole. Press **o** on one to open it as an initrd and
+compare what it holds, as with another UKI's or an extracted initrd (see
+[Opening](#opening) and [Cpio archives and
+initrds](#cpio-archives-and-initrds)). Give one after the image and a colon, as
+**uki:linux.efi:01.initrd**, to compare it from the start (see
+[Inputs](#inputs)).
+
+The image records no mode, owner or times of its sections. Their files have
+mode 0644, and the panels show **—** for those, which aren't compared. With
+**-g**, an argument beginning **uki:** is a git revision expression.
+
+**binate** reads UKIs with **pxy.se/go/uki**. A pipe is copied to the unnamed
+temporary file in **TMPDIR** first, as for a zip archive.
+
 ## Imaginate
 
-The **imaginate** symlink accepts cpio, tar and zip archives as bare files or
-pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
+The **imaginate** symlink accepts cpio, tar, uki and zip archives as bare files
+or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
 /boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or tar header
 after decompressing the start if necessary, using up to 16 MiB of input. A cpio
 header may follow zeros, as Linux skips them, and must be a whole header of the
-newc, crc or odc format. A tar archive of a file named as a cpio header's
-start isn't taken for one. It detects zip from an opening entry, a
-single-part split marker or the end record of an empty zip or zip64 archive.
+newc, crc or odc format. A tar archive of a file named as a cpio header's start
+isn't taken for one. It detects zip from an opening entry, a single-part split
+marker or the end record of an empty zip or zip64 archive. It detects a UKI from
+its PE headers in the first MiB, of a **.linux** section or the stub of an
+addon. UKI detection ignores the COFF symbol table.
 
 For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
@@ -776,9 +820,10 @@ runs on the loading screen so both sides can read concurrently. The header
 uses a generic archive label until the pipe's format is known. Errors while
 detecting a pipe appear in the same popup as archive read errors.
 
-Directories, **/dev/null** and explicit **cpio:**, **tar:**, **zip:** and
-**git:** inputs work as they do with **binate**. **imaginate** rejects **-g**,
-**--cached** and **-C**. Use **agitate** or **binate -g** for those options.
+Directories, **/dev/null** and explicit **cpio:**, **tar:**, **uki:**, **zip:**
+and **git:** inputs work as they do with **binate**. **imaginate** rejects
+**-g**, **--cached** and **-C**. Use **agitate** or **binate -g** for those
+options.
 
 ## Comparing
 
@@ -789,10 +834,11 @@ available while scanning.
 
 By default it compares regular files by their contents, reading both in large
 blocks and stopping at the first difference. Files of different sizes differ
-without being read. With **-q**, it compares size and modification time instead:
-the same size with a different time can't be told apart without reading, so it's
-marked unverified. While **binate** runs, **c** can leave quick mode, to read
-the contents, or stop comparing them (see [Compare](#compare)).
+without being read. With **-q**, it compares size and modification time
+instead. In quick mode, files of the same size are marked unverified if their
+modification times differ or either file has no recorded modification time, as
+a UKI's section. While **binate** runs, **c** can leave quick mode, to read the
+contents, or stop comparing them (see [Compare](#compare)).
 
 During a directory scan, only regular files are opened for content comparison.
 FIFOs, sockets and devices are compared by type without being opened, since
@@ -842,7 +888,7 @@ The column between the two sides marks each pair:
 - **\***: More than one of the above differs.
 
 - **?**: Not verified: a side could not be read, or, in quick mode, the size is
-  the same but the modification time is not.
+  the same but the modification time is not, or isn't recorded.
 
 - **-**, **+**: Present on the left, or the right, side only.
 

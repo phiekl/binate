@@ -80,6 +80,7 @@ FUZZ_TESTS := \
 	git:FuzzParseConfig git:FuzzResolve git:FuzzCommitGraph \
 	formats/cpio:FuzzRead \
 	formats/tar:FuzzRead \
+	formats/uki:FuzzRead \
 	formats/zip:FuzzRead
 # All are run, failing at the end if any failed.
 fuzz:

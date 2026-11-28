@@ -479,8 +479,9 @@ func drawPanels(s *term.Screen, p Panes, y, rows int, sides [2]StatSide, compare
 			}
 		}
 		if l.Implied || r.Implied {
-			// A directory an archive doesn't list has no mode, owner or
-			// mtime to differ, as the tree compares none.
+			// An entry an archive records no mode, owner or mtime of, as a
+			// directory it doesn't list, has none to differ, as the tree
+			// compares none.
 			for i := range all {
 				for j := range all[i] {
 					switch all[i][j].label {

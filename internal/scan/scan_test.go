@@ -411,6 +411,8 @@ func TestData(t *testing.T) {
 		{"quick, mode and mtime", file(0o644, 1), file(0o600, 2), Options{Compare: DefaultAttrs, Quick: true}, Differ, Unverified},
 		{"quick, mtime", file(0o644, 1), file(0o644, 2), Options{Compare: DefaultAttrs, Quick: true}, Unverified, Unverified},
 		{"quick, mode", file(0o644, 1), file(0o600, 1), Options{Compare: DefaultAttrs, Quick: true}, Differ, Same},
+		// Nor files of no recorded mtime, as of a UKI's sections.
+		{"quick, no mtime", Side{Kind: File, Size: 4, Implied: true}, Side{Kind: File, Size: 4, Implied: true}, Options{Compare: DefaultAttrs, Quick: true}, Unverified, Unverified},
 		{"to compare", file(0o644, 1), file(0o600, 2), Options{Compare: DefaultAttrs}, Pending, Pending},
 		{"one side", file(0o644, 1), Side{Kind: Missing}, Options{Compare: DefaultAttrs}, LeftOnly, Pending},
 	} {

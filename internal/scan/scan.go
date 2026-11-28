@@ -62,8 +62,8 @@ type Side struct {
 	Uid            uint32
 	Gid            uint32
 	Count          int // entries in a directory, after excludes
-	// Implied is set for a directory an archive doesn't list, whose mode,
-	// owner and mtime aren't compared.
+	// Implied is set for an entry of an archive that records no mode, owner
+	// or mtime of it, as a directory it doesn't list, which aren't compared.
 	Implied bool
 	// Err is why this side could not be read fully: its type, a
 	// directory's entries, a symlink's target or a file's contents.
@@ -856,8 +856,9 @@ func kindOf(mode uint32) Kind {
 }
 
 // attrsDiffer returns the attributes in set that every type has, such as
-// the mode, that differ between two sides of the same type, of which a
-// directory an archive doesn't list records none.
+// the mode, that differ between two sides of the same type, of which an
+// entry of an archive that records none of them, as a directory it doesn't
+// list, has none.
 func attrsDiffer(l, r *Side, set Attrs) Attrs {
 	if l.Kind != r.Kind || l.Kind == Missing || l.Kind == Unknown || l.Implied || r.Implied {
 		return 0
@@ -958,7 +959,9 @@ func classify(n *Node, opts Options) {
 		case set&Content == 0:
 		case l.Size >= 0 && r.Size >= 0 && l.Size != r.Size:
 			data = Differ
-		case opts.Quick && SameMtime(l.Mtime, r.Mtime, l.MtimePrecision, r.MtimePrecision):
+		// A file of no recorded mtime, as a UKI's section, is never the
+		// same by it.
+		case opts.Quick && !l.Implied && !r.Implied && SameMtime(l.Mtime, r.Mtime, l.MtimePrecision, r.MtimePrecision):
 		case opts.Quick:
 			data = Unverified
 		default:

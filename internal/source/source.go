@@ -112,8 +112,9 @@ type Entry struct {
 	MtimePrecision time.Duration
 	// Target is a symlink's target, or a submodule's commit.
 	Target string
-	// Implied is set for a directory an archive doesn't list, whose mode,
-	// owner and times aren't compared (see stat.Stat).
+	// Implied is set for an entry of an archive that records no mode, owner
+	// or times of it, as a directory it doesn't list, which aren't compared
+	// (see stat.Stat).
 	Implied bool
 	// Ino and Ctime are the inode and status change time of an entry on
 	// disk, which a work tree's status compares, or zero.

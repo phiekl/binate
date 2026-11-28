@@ -18,3 +18,5 @@ kernel.org/pub/linux/libs/security/libcap/psx v1.2.78 h1:PC3yNs51cX5LZ7U57a7xiel
 kernel.org/pub/linux/libs/security/libcap/psx v1.2.78/go.mod h1:+l6Ee2F59XiJ2I6WR5ObpC1utCQJZ/VLsEbQCD8RG24=
 pxy.se/go/initrd v0.1.0 h1:72RMn4VBPOHc9SEpddHMMLr8+M1pl/5ChDoJdU2dL/A=
 pxy.se/go/initrd v0.1.0/go.mod h1:sbML7BLb3ACTNhuLa05Zj/II0prX5PQGcf+QCpLgD1M=
+pxy.se/go/uki v0.1.0 h1:qeM5SpJxyF5wNiAFta0H4qGhJbvMcXg3hiqjrEReD3s=
+pxy.se/go/uki v0.1.0/go.mod h1:qIc3XmbjNjsp+ZefV5Zw0uKH3rav+geoLFUFC18C2RY=

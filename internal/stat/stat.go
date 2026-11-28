@@ -39,8 +39,9 @@ type Stat struct {
 	Btime time.Time
 	// Target is a symlink's target.
 	Target string
-	// Implied is set for a directory an archive holds entries of but
-	// doesn't list, which records no mode, owner or times.
+	// Implied is set for an entry of an archive that records no mode, owner
+	// or times of it, as a directory it holds entries of but doesn't list,
+	// or a file of a UKI's section.
 	Implied bool
 	// User and Group name the owner as recorded with the entry, as in an
 	// archive, where they may differ from this system's names of its ids,

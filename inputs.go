@@ -24,6 +24,7 @@ import (
 	"pxy.se/go/binate/internal/formats/archive"
 	"pxy.se/go/binate/internal/formats/cpio"
 	"pxy.se/go/binate/internal/formats/tar"
+	"pxy.se/go/binate/internal/formats/uki"
 	"pxy.se/go/binate/internal/formats/zip"
 )
 
@@ -80,6 +81,7 @@ const gitBackend = "git"
 var archiveFormats = map[string]archive.Format{
 	"cpio": {Read: cpio.Read, Detect: cpio.Detect, Select: cpio.Select},
 	"tar":  {Read: tar.Read, Detect: tar.Detect},
+	"uki":  {Read: uki.Read, Detect: uki.Detect, Extension: "efi"},
 	"zip":  {Read: zip.Read, Detect: zip.Detect},
 }
 
@@ -474,7 +476,7 @@ func archivePath(arg, backend string) string {
 func statArchive(arg, backend string) (input, error) {
 	path := archivePath(arg, backend)
 	if path == "" {
-		return input{}, fmt.Errorf("%s: no archive after %s:, as %s:old.%s", arg, backend, backend, backend)
+		return input{}, fmt.Errorf("%s: no archive after %s:, as %s:old.%s", arg, backend, backend, cmp.Or(archiveFormats[backend].Extension, backend))
 	}
 	info, err := os.Stat(path)
 	switch {
