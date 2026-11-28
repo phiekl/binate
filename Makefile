@@ -78,6 +78,7 @@ FUZZ_TESTS := \
 	term:FuzzParseKey diff:FuzzLines diff:FuzzInline \
 	git:FuzzParseTree git:FuzzLooseHeader git:FuzzApplyDelta git:FuzzParseEntry git:FuzzIndex \
 	git:FuzzParseConfig git:FuzzResolve git:FuzzCommitGraph \
+	formats/cpio:FuzzRead \
 	formats/tar:FuzzRead \
 	formats/zip:FuzzRead
 # All are run, failing at the end if any failed.

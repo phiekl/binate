@@ -262,8 +262,8 @@ func TestReaderAt(t *testing.T) {
 }
 
 // TestShared checks that a root read into a blob after another stores
-// its files after the other's, copying an archive there too, and frees
-// the copy's space without touching the other's files, and that the blob
+// its files after the other's, copying an archive and decompressing parts
+// there too, and frees that space without touching the other's files, and that the blob
 // truncated to where it started leaves the other's intact.
 func TestShared(t *testing.T) {
 	first := newRoot(t, nil)
@@ -285,9 +285,15 @@ func TestShared(t *testing.T) {
 	if _, err := ra.ReadAt(b, 0); err != nil || string(b) != data {
 		t.Fatalf("read %d bytes, %v", len(b), err)
 	}
+	if _, err := io.WriteString(r.Scratch(), "part"); err != nil {
+		t.Fatal(err)
+	}
 	putFile(t, r, "f", "second")
 	if err := r.Finish(); err != nil {
 		t.Fatal(err)
+	}
+	if r.copied != size+int64(len("part")) {
+		t.Errorf("%d bytes copied and decompressed", r.copied)
 	}
 	if got := contents(t, first, "f"); got != "first" {
 		t.Errorf("the first root's f holds %q", got)
@@ -351,6 +357,76 @@ func TestSub(t *testing.T) {
 	}
 	if _, err := r.Sub("none"); !errors.Is(err, unix.ENOENT) {
 		t.Errorf("Sub(\"none\") = %v, want ENOENT", err)
+	}
+}
+
+// TestScratch checks that scratch space follows the archive copied, and
+// the scratch space before, and is read as written, and that files stored
+// follow it, while Finish frees it.
+func TestScratch(t *testing.T) {
+	r := newRoot(t, nil)
+	if _, _, err := r.ReaderAt(struct{ io.Reader }{strings.NewReader("archive")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	first := r.Scratch()
+	if _, err := io.WriteString(first, "first part"); err != nil {
+		t.Fatal(err)
+	}
+	second := r.Scratch()
+	if _, err := io.WriteString(second, "second"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		s    *Scratch
+		want string
+	}{{first, "first part"}, {second, "second"}} {
+		b, err := io.ReadAll(io.NewSectionReader(tc.s, 0, 100))
+		if err != nil || string(b) != tc.want {
+			t.Errorf("got %q, %v, want %q", b, err, tc.want)
+		}
+		if n, err := tc.s.ReadAt(make([]byte, 1), int64(len(tc.want))); n != 0 || err != io.EOF {
+			t.Errorf("beyond %q: got %d, %v", tc.want, n, err)
+		}
+	}
+	putFile(t, r, "f", "after")
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, r, "f"); got != "after" {
+		t.Errorf("f holds %q", got)
+	}
+	if r.copied != int64(len("archivefirst partsecond")) {
+		t.Errorf("%d bytes copied and decompressed", r.copied)
+	}
+	start := make([]byte, 1)
+	if _, err := r.blob.ReadAt(start, r.copied-1); err == nil && start[0] != 0 && canPunch(t, r.blob.Name()) {
+		t.Error("the space decompressed to isn't freed")
+	}
+}
+
+// TestScratchOrder checks that space written out of order, over another's,
+// fails rather than overwriting it.
+func TestScratchOrder(t *testing.T) {
+	r := newRoot(t, nil)
+	first, second := r.Scratch(), r.Scratch()
+	if _, err := io.WriteString(first, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(second, "second"); !errors.Is(err, errOrder) {
+		t.Errorf("of two at once: got %v", err)
+	}
+	if _, err := io.WriteString(first, " more"); err != nil {
+		t.Errorf("the first again: %v", err)
+	}
+	putFile(t, r, "f", "stored")
+	if _, err := io.WriteString(r.Scratch(), "after"); !errors.Is(err, errOrder) {
+		t.Errorf("after a file was stored: got %v", err)
+	}
+	if _, _, err := r.ReaderAt(strings.NewReader("archive"), nil); !errors.Is(err, errOrder) {
+		t.Errorf("the archive after a file was stored: got %v", err)
+	}
+	if got := contents(t, r, "f"); got != "stored" {
+		t.Errorf("f holds %q", got)
 	}
 }
 

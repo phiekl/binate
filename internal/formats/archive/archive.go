@@ -43,6 +43,10 @@ type Format struct {
 	// format, reading as little of it as it needs to tell, which may be
 	// all of a compressed block.
 	Detect func(r io.Reader) bool
+	// Select, of a format of several archives in one, as an initrd's,
+	// returns the Reader of those set selects, as "1" or "2-", or an error
+	// if set is no selection. It is nil for a format of one archive.
+	Select func(set string) (Reader, error)
 }
 
 // DetectLimit is the most of a pipe's start Format.Detect is given, kept
@@ -69,9 +73,13 @@ type Root struct {
 	follow func(target string) bool
 	// off is where the next file's contents go in the blob, and buf what
 	// they are copied through. copied is how much of the root's space, from
-	// its start, the archive was copied to (see ReaderAt).
+	// its start, the archive was copied to, and its parts decompressed to
+	// (see ReaderAt and Scratch).
 	off, copied int64
 	buf         []byte
+	// stored is set once a file is stored, after which the start of the
+	// root's space is no longer written (see ReaderAt and Scratch).
+	stored bool
 	// noModes and noOwners are set where some entry records no mode, or
 	// no owner (see Unrecorded).
 	noModes, noOwners bool
@@ -79,6 +87,8 @@ type Root struct {
 	gitModes bool
 	// stopper is the source given to ReaderAt, if a Stopper.
 	stopper Stopper
+	// warnings are of what reading left out (see Warn).
+	warnings []string
 	// keepDirs is set where a directory stays, empty too, in place of an
 	// entry of another type (see KeepDirectories).
 	keepDirs bool
@@ -104,6 +114,17 @@ func (r *Root) SetUnrecorded(modes, owners bool) {
 	r.noModes, r.noOwners = modes, owners
 }
 
+// Warn records that reading left out part of the archive, said by text,
+// which is shown once the sides are read, made a sentence.
+func (r *Root) Warn(text string) {
+	r.warnings = append(r.warnings, text)
+}
+
+// Warnings returns what Warn recorded.
+func (r *Root) Warnings() []string {
+	return r.warnings
+}
+
 // Unrecorded reports what SetUnrecorded set, for source.Recorder.
 func (r *Root) Unrecorded() (modes, owners bool) {
 	return r.noModes, r.noOwners
@@ -126,6 +147,9 @@ type SizedReaderAt interface {
 func (r *Root) ReaderAt(src io.Reader, p *Progress) (io.ReaderAt, int64, error) {
 	if p == nil {
 		p = new(Progress)
+	}
+	if r.stored || r.off != r.base {
+		return nil, 0, errOrder
 	}
 	r.stopper, _ = src.(Stopper)
 	switch f := src.(type) {
@@ -182,6 +206,51 @@ func (s *stoppedAt) ReadAt(b []byte, off int64) (int, error) {
 	}
 	return s.r.ReadAt(b, off)
 }
+
+// Scratch returns space in the blob to write from its start and read from,
+// as a compressed part of an archive is decompressed to, after the archive
+// copied there (see ReaderAt) and the space of Scratch before. One is
+// written at a time, and before any file is stored. Finish frees their
+// space with the archive's.
+func (r *Root) Scratch() *Scratch {
+	return &Scratch{r: r, start: r.off}
+}
+
+// Scratch is space in the blob of a root (see Root.Scratch).
+type Scratch struct {
+	r           *Root
+	start, size int64
+}
+
+func (s *Scratch) Write(b []byte) (int, error) {
+	// Else it would overwrite another's space, or stored files.
+	if s.r.stored || s.r.off != s.start+s.size {
+		return 0, errOrder
+	}
+	n, err := s.r.blob.WriteAt(b, s.start+s.size)
+	s.size += int64(n)
+	s.r.off, s.r.copied = s.start+s.size, s.start+s.size-s.r.base
+	if err != nil {
+		return n, fmt.Errorf("decompressing the archive to %s: %w", s.r.blob.Name(), files.UnwrapPath(err))
+	}
+	return n, nil
+}
+
+// ReadAt reads what was written, failing with io.EOF beyond it.
+func (s *Scratch) ReadAt(b []byte, off int64) (int, error) {
+	if off >= s.size {
+		return 0, io.EOF
+	}
+	n, err := s.r.blob.ReadAt(b[:min(int64(len(b)), s.size-off)], s.start+off)
+	if err == nil && n < len(b) {
+		err = io.EOF
+	}
+	return n, err
+}
+
+// errOrder is of space at the root's start written out of the order of
+// ReaderAt, Scratch and Store, which would overwrite what was written.
+var errOrder = errors.New("archive space written out of order")
 
 // blobWriter keeps an error writing w, to tell it from one reading.
 type blobWriter struct {
@@ -399,6 +468,7 @@ func (r *Root) Store(e *Entry, src io.Reader) error {
 	if r.buf == nil {
 		r.buf = make([]byte, copyBuffer)
 	}
+	r.stored = true
 	e.off = r.off
 	n, err := r.store(src, r.off, r.buf)
 	r.off += n
@@ -406,10 +476,14 @@ func (r *Root) Store(e *Entry, src io.Reader) error {
 }
 
 // store copies from src to the blob at off, using buf, and returns how
-// much it copied.
+// much it copied. It stops between chunks once Stopped returns an error,
+// as src may be what isn't stopped, as the blob.
 func (r *Root) store(src io.Reader, off int64, buf []byte) (int64, error) {
 	var n int64
 	for {
+		if err := r.Stopped(); err != nil {
+			return n, err
+		}
 		k, rerr := readFull(src, buf)
 		for i := 0; i < k; {
 			// Write the blocks up to the next of zeros at once.
@@ -744,8 +818,8 @@ func (r *Root) Finish() error {
 		return r.storeError(&fs.PathError{Op: "write", Path: r.blob.Name(), Err: files.UnwrapPath(err)})
 	}
 	if r.copied > 0 {
-		// The archive copied is no longer needed: its space is freed, where
-		// the file system can, as a hole.
+		// The archive copied, and decompressed, is no longer needed: its
+		// space is freed, where the file system can, as a hole.
 		_ = unix.Fallocate(int(r.blob.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, r.base, r.copied)
 	}
 	r.finish()

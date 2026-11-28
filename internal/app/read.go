@@ -25,6 +25,9 @@ type ReadConfig struct {
 	Status func() view.ReadStatus
 	// Next is the screen shown once Read is done without an error.
 	Next func() Screen
+	// Warnings, if set, returns what reading each side, the left first,
+	// left out, once Read is done, shown in a popup over Next's screen.
+	Warnings func() [2][]string
 	// Back, if set, returns to the screen reading was started from, in
 	// place of ending the loop, once the error popup is closed, or once
 	// Read is done after Esc called Cancel, which makes it stop early.
@@ -37,6 +40,9 @@ type ReadError struct {
 	Side int
 	Path string
 	Err  error
+	// Warnings, if any, are what reading the archives on the way to Path
+	// left out, shown after the error, as that may be why.
+	Warnings []string
 }
 
 func (e *ReadError) Error() string { return e.Path + ": " + e.Err.Error() }
@@ -96,6 +102,11 @@ func (r *ReadScreen) Tick() time.Duration {
 		return 0
 	case r.err == nil:
 		r.app.Main = r.cfg.Next()
+		if r.cfg.Warnings != nil {
+			if title, texts := warningTexts(r.cfg.Warnings()); title != "" {
+				r.app.ShowError(title, texts...)
+			}
+		}
 		return 0
 	case !r.shown && !r.app.tooSmall():
 		r.shown = true
@@ -105,7 +116,11 @@ func (r *ReadScreen) Tick() time.Duration {
 			title = [2]string{"Unable to read the left side", "Unable to read the right side"}[re.Side]
 			err = re.Err
 		}
-		r.app.ShowError(title, errorTexts(err)...)
+		texts := errorTexts(err)
+		if re != nil {
+			texts = append(texts, re.Warnings...)
+		}
+		r.app.ShowError(title, texts...)
 	case r.cfg.Back != nil && r.shown && r.app.errTitle == "":
 		// Closed, by any key, or Ctrl+c, which then quits too.
 		r.cfg.Back()
@@ -121,6 +136,26 @@ func (r *ReadScreen) Tick() time.Duration {
 	}
 	// Until a key.
 	return -1
+}
+
+// warningTexts returns the title and texts of the popup of warnings, of
+// each side, the left first, or "" if there are none.
+func warningTexts(w [2][]string) (string, []string) {
+	switch {
+	case len(w[0]) > 0 && len(w[1]) > 0:
+		var texts []string
+		for i, side := range [2]string{"On the left, ", "On the right, "} {
+			for _, text := range w[i] {
+				texts = append(texts, side+text)
+			}
+		}
+		return "Warnings about both sides", texts
+	case len(w[0]) > 0:
+		return [2]string{"Warning", "Warnings"}[min(len(w[0]), 2)-1] + " about the left side", w[0]
+	case len(w[1]) > 0:
+		return [2]string{"Warning", "Warnings"}[min(len(w[1]), 2)-1] + " about the right side", w[1]
+	}
+	return "", nil
 }
 
 func (r *ReadScreen) Draw(s *term.Screen) {

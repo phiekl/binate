@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -96,6 +97,9 @@ type child struct {
 	// fails, as closing its file stops only reading the archive itself.
 	stops [2]chan struct{}
 	read  [2]*archive.Root
+	// warnings are what reading each side's archives left out, each
+	// named, where within opened an archive in another, or nil.
+	warnings [2][]string
 	// extract is the directory of the session's extractions, if allowed.
 	extract *extract.Dir
 }
@@ -310,7 +314,7 @@ func (c *child) run() (code int) {
 	} else {
 		var titles [2]string
 		for i, side := range c.in.sides() {
-			titles[i] = side.path
+			titles[i] = withSet(side.path, side.set)
 			if inner := showInner(side.inner); inner != "" {
 				titles[i] += ":" + inner
 			}
@@ -321,6 +325,7 @@ func (c *child) run() (code int) {
 		reading = app.NewReadScreen(a, app.ReadConfig{
 			Styles: styles, Home: home, Left: titles[0], Right: titles[1],
 			Read: c.readArchives, Status: c.readStatus, Next: tree,
+			Warnings: c.readWarnings,
 		})
 		a.Main = reading
 	}
@@ -330,7 +335,13 @@ func (c *child) run() (code int) {
 	// screen does, plainly too, for the error to outlast the screen.
 	if reading != nil {
 		if err := reading.Err(); err != nil {
-			return fail("%v", err)
+			code := fail("%v", err)
+			if re := (*app.ReadError)(nil); errors.As(err, &re) {
+				for _, w := range re.Warnings {
+					cli.Warn(c.log, w)
+				}
+			}
+			return code
 		}
 	}
 	return code
@@ -594,6 +605,18 @@ func (c *child) openArchives() error {
 // from there, as one of another archive, and else read as a pipe is, its
 // start kept to tell its format.
 func (c *child) openArchive(i int, f source.File, name string, p *archive.Progress, stop <-chan struct{}) (source.Root, error) {
+	root, err := c.openSelected(i, f, name, "", p, stop)
+	if err != nil {
+		// Not a nil *archive.Root in a source.Root.
+		return nil, err
+	}
+	return root, nil
+}
+
+// openSelected reads f as openArchive does, of the archives in it set
+// selects, unless "" (see archive.Format.Select), shown as name and the
+// set after an @.
+func (c *child) openSelected(i int, f source.File, name, set string, p *archive.Progress, stop <-chan struct{}) (*archive.Root, error) {
 	blob := c.blobs[i]
 	if blob == nil {
 		if err := c.blobErrs[i]; err != nil {
@@ -623,8 +646,13 @@ func (c *child) openArchive(i int, f source.File, name string, p *archive.Progre
 	if err != nil {
 		return nil, err
 	}
+	read, err := reader(format, set)
+	if err != nil {
+		return nil, err
+	}
+	name = withSet(name, set)
 	cli.Debug(c.log, cli.LevelDebug1, "reading an archive opened", "path", name, "format", format, "at", base)
-	root, err := archiveFormats[format].Read(r, blob, name, p)
+	root, err := read(r, blob, name, p)
 	select {
 	case <-stop:
 		err = errStopped
@@ -839,7 +867,11 @@ func (c *child) readArchive(i int, side input) (input, error) {
 	if c.heads[i] != nil {
 		r = io.MultiReader(bytes.NewReader(c.heads[i]), src)
 	}
-	root, err := archiveFormats[side.format].Read(r, c.blobs[i], side.path, &c.progress[i])
+	read, err := reader(side.format, side.set)
+	if err != nil {
+		return side, &app.ReadError{Side: i, Path: side.path, Err: err}
+	}
+	root, err := read(r, c.blobs[i], withSet(side.path, side.set), &c.progress[i])
 	if err != nil {
 		return side, &app.ReadError{Side: i, Path: side.path, Err: err}
 	}
@@ -854,88 +886,141 @@ func (c *child) readArchive(i int, side input) (input, error) {
 
 // within returns what inner names in root, of side i, as the tree's titles
 // show it, opened as the o key opens it: a directory as a root of its own,
-// and a file read as an archive (see openArchive). Within that, the rest
-// after a colon is opened again. inner names an entry whole if root holds
-// one by that name, and else up to the last colon with an entry before
-// it, which must be an archive.
-// A name ".." takes one colon from is no entry's, as "a.tar:d/.." names
-// the top of a.tar, not of root, and names nothing without an entry
+// and a file read as an archive (see openArchive), of the archives in it
+// an @ after it selects. Within that, the rest after a colon is opened
+// again. inner names an entry whole if root holds one by that name, and
+// else up to the last @ or colon with an entry before it, which must be
+// an archive. Where an archive is read in another, what reading each left
+// out is kept, named, for the popup of warnings, or the error.
+// A name ".." takes one colon or @ from is no entry's, as "a.tar:d/.."
+// names the top of a.tar, not of root, and names nothing without an entry
 // before a colon. An entry that can't be read is not passed over for another.
 func (c *child) within(i int, root *archive.Root, inner string) (*archive.Root, error) {
+	// The warnings of the archives read on the way, named, as only the
+	// last is shown.
+	var warnings []string
+	name, nested := root.Path(""), false
+	named := func() []string {
+		w := slices.Clone(warnings)
+		for _, text := range root.Warnings() {
+			w = append(w, name+": "+text)
+		}
+		return w
+	}
 	for {
 		rel, whole := cleanWhole(inner)
-		rest, more := "", false
+		set, rest, more := "", "", false
 		if !whole || rel != "" && missing(root, rel) {
-			for at := strings.LastIndexByte(inner, ':'); at > 0; at = strings.LastIndexByte(inner[:at], ':') {
-				name, whole := cleanWhole(inner[:at])
+			for at := strings.LastIndexAny(inner, ":@"); at > 0; at = strings.LastIndexAny(inner[:at], ":@") {
+				before, whole := cleanWhole(inner[:at])
 				if !whole {
 					continue
 				}
 				// One that can't be read fails as it is opened.
-				if !missing(root, name) {
-					rel, rest, more = name, inner[at+1:], true
+				if !missing(root, before) {
+					var err error
+					if set, rest, err = splitAfter(inner[at:]); err != nil {
+						return nil, &app.ReadError{Side: i, Path: root.Path(before), Err: err, Warnings: named()}
+					}
+					rel, more = before, true
 					break
 				}
 			}
 			if !whole && !more {
-				return nil, &app.ReadError{Side: i, Path: root.Path("") + ":" + inner, Err: unix.ENOENT}
+				return nil, &app.ReadError{Side: i, Path: root.Path("") + ":" + inner, Err: unix.ENOENT, Warnings: named()}
 			}
 		}
 		if e, err := root.Entry(rel, false); more && err == nil && e.Mode&unix.S_IFMT != unix.S_IFREG {
-			return nil, &app.ReadError{Side: i, Path: root.Path(rel), Err: errors.New("not an archive")}
+			return nil, &app.ReadError{Side: i, Path: root.Path(rel), Err: errors.New("not an archive"), Warnings: named()}
 		}
-		next, err := c.openWithin(i, root, rel)
+		next, opened, err := c.openWithin(i, root, rel, set)
 		if err != nil {
-			return nil, &app.ReadError{Side: i, Path: root.Path(rel), Err: err}
+			return nil, &app.ReadError{Side: i, Path: root.Path(rel), Err: err, Warnings: named()}
 		}
-		if !more {
-			return next, nil
+		if opened {
+			warnings, name, nested = named(), next.Path(""), true
 		}
-		root, inner = next, rest
+		root = next
+		if rest == "" {
+			if nested {
+				c.warnings[i] = named()
+			}
+			return root, nil
+		}
+		inner = rest
 	}
 }
 
 // openWithin opens the entry at rel of root, of side i: a directory as a
-// root of its own, and a file read as an archive.
-func (c *child) openWithin(i int, root *archive.Root, rel string) (*archive.Root, error) {
+// root of its own, and a file read as an archive, of the archives in it
+// set selects, unless "", reporting whether it read one.
+func (c *child) openWithin(i int, root *archive.Root, rel, set string) (*archive.Root, bool, error) {
 	if rel == "" {
-		return root, nil
+		return root, false, nil
 	}
 	e, err := root.Entry(rel, false)
 	if err != nil {
-		return nil, files.UnwrapPath(err)
+		return nil, false, files.UnwrapPath(err)
 	}
-	var opened source.Root
 	switch e.Mode & unix.S_IFMT {
 	case unix.S_IFDIR:
-		opened, err = root.Sub(rel)
-	case unix.S_IFREG:
-		var f source.File
-		if f, err = root.Open(rel, false); err != nil {
-			break
+		sub, err := root.Sub(rel)
+		if err != nil {
+			return nil, false, files.UnwrapPath(err)
 		}
+		r, ok := sub.(*archive.Root)
+		if !ok {
+			return nil, false, errors.New("not an archive's")
+		}
+		return r, false, nil
+	case unix.S_IFREG:
+		f, err := root.Open(rel, false)
+		if err != nil {
+			return nil, false, files.UnwrapPath(err)
+		}
+		defer func() { _ = f.Close() }()
 		c.innerSizes[i].Add(e.Size)
-		opened, err = c.openArchive(i, f, root.Path(rel), &c.innerProgress[i], c.stops[i])
-		_ = f.Close()
-	default:
-		return nil, errors.New("not a directory or an archive")
+		next, err := c.openSelected(i, f, root.Path(rel), set, &c.innerProgress[i], c.stops[i])
+		if err != nil {
+			return nil, false, files.UnwrapPath(err)
+		}
+		return next, true, nil
 	}
-	if err != nil {
-		return nil, files.UnwrapPath(err)
+	return nil, false, errors.New("not a directory or an archive")
+}
+
+// reader returns the reader of archives of format, of those in one set
+// selects, unless "" (see archive.Format.Select).
+func reader(format, set string) (archive.Reader, error) {
+	if set == "" {
+		return archiveFormats[format].Read, nil
 	}
-	r, ok := opened.(*archive.Root)
-	if !ok {
-		return nil, errors.New("not an archive's")
+	if err := checkSet(format, set); err != nil {
+		return nil, err
 	}
-	return r, nil
+	return archiveFormats[format].Select(set)
+}
+
+// withSet returns the name of an archive, shown with the set of its
+// archives read after an @, unless "".
+func withSet(name, set string) string {
+	if set == "" {
+		return name
+	}
+	return name + "@" + set
 }
 
 // cleanWhole returns p cleaned (see cleanInner), and whether as one name,
-// without a ".." taking a colon of it, as it would one of a path in an
-// archive after it.
+// without a ".." taking a colon or @ of it, as it would one of a path in
+// an archive, or a set of its archives, after it.
 func cleanWhole(p string) (string, bool) {
 	name := cleanInner(p)
-	return name, strings.Count(name, ":") == strings.Count(p, ":")
+	return name, separators(name) == separators(p)
+}
+
+// separators returns how many colons and @ s holds.
+func separators(s string) int {
+	return strings.Count(s, ":") + strings.Count(s, "@")
 }
 
 // missing reports whether root has no entry at rel.
@@ -960,6 +1045,21 @@ func showInner(inner string) string {
 		}
 	}
 	return strings.Join(paths, ":")
+}
+
+// readWarnings returns what reading each archive left out, once
+// readArchives is done.
+func (c *child) readWarnings() [2][]string {
+	var w [2][]string
+	for i, root := range c.read {
+		switch {
+		case c.warnings[i] != nil:
+			w[i] = c.warnings[i]
+		case root != nil:
+			w[i] = root.Warnings()
+		}
+	}
+	return w
 }
 
 // readStatus returns how far readArchives has got, from any goroutine:
@@ -1004,11 +1104,12 @@ func (c *child) header() view.Header {
 		s.Path, s.Inner = side.path, showInner(side.inner)
 		if root := c.read[i]; root != nil {
 			// As the tree's titles show what was opened.
-			s.Inner = strings.TrimPrefix(strings.TrimPrefix(root.Path(""), side.path), ":")
+			s.Inner = strings.TrimPrefix(strings.TrimPrefix(root.Path(""), withSet(side.path, side.set)), ":")
 		}
 		if abs, err := filepath.Abs(side.path); err == nil {
 			s.Path = abs
 		}
+		s.Path = withSet(s.Path, side.set)
 		switch side.kind {
 		case inputNull:
 			s.Label = "(nothing)"

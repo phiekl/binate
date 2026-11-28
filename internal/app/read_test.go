@@ -114,3 +114,42 @@ func TestReadScreenTooSmall(t *testing.T) {
 		t.Errorf("shrunk: tick %v, quit %t", d, a.quit)
 	}
 }
+
+// TestReadWarnings checks that what reading left out is shown in a popup
+// over the next screen, titled by its sides, and that a key closes it.
+func TestReadWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		warnings [2][]string
+		title    string
+		texts    []string
+	}{
+		{"none", [2][]string{}, "", nil},
+		{"left", [2][]string{{"one left out"}}, "Warning about the left side", []string{"One left out."}},
+		{"right", [2][]string{1: {"one", "two"}}, "Warnings about the right side", []string{"One.", "Two."}},
+		{"both", [2][]string{{"Linux stops"}, {"Linux stops"}}, "Warnings about both sides", []string{"On the left, Linux stops.", "On the right, Linux stops."}},
+	} {
+		a := testApp(80, 24)
+		next := &keyScreen{}
+		r := NewReadScreen(a, ReadConfig{
+			Styles: colors.Default(), Left: "a.img", Right: "b.img",
+			Read:     func() error { return nil },
+			Status:   func() view.ReadStatus { return view.ReadStatus{} },
+			Next:     func() Screen { return next },
+			Warnings: func() [2][]string { return tc.warnings },
+		})
+		a.Main = r
+		<-r.done
+		if d := r.Tick(); d != 0 || a.quit || a.Main != Screen(next) {
+			t.Errorf("%s: tick %v, quit %t, main %T", tc.name, d, a.quit, a.Main)
+		}
+		if a.errTitle != tc.title || !slices.Equal(a.errTexts, tc.texts) {
+			t.Errorf("%s: popup %q %q, want %q %q", tc.name, a.errTitle, a.errTexts, tc.title, tc.texts)
+		}
+		// Closed by a key, which goes no further.
+		a.key(term.Rune('j'))
+		if a.errTitle != "" || a.quit || len(next.keys) != 0 && tc.title != "" {
+			t.Errorf("%s: after a key: popup %q, quit %t, keys %v", tc.name, a.errTitle, a.quit, next.keys)
+		}
+	}
+}

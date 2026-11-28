@@ -394,10 +394,17 @@ func TestOpenRefusals(t *testing.T) {
 	}
 }
 
+// warnedDisk is a side on disk that says reading it left something out,
+// as an archive's root may.
+type warnedDisk struct{ source.Disk }
+
+func (warnedDisk) Warnings() []string { return []string{"left out"} }
+
 // TestOpenArchives checks that o reads a file as an archive, while the
-// read screen shows how far, and opens its root, at once when opened
-// again, unless its file changed, and that an archive that fails, or is
-// canceled, goes back to the tree, and is read again next time.
+// read screen shows how far, and opens its root, with a popup of what
+// reading it left out, at once when opened again, the popup shown again,
+// unless its file changed, and that an archive that fails, or is canceled,
+// goes back to the tree, and is read again next time.
 func TestOpenArchives(t *testing.T) {
 	left := writeTestFiles(t, map[string]string{"x": "1"})
 	right := writeTestFiles(t, map[string]string{"arc": "archive"})
@@ -418,7 +425,7 @@ func TestOpenArchives(t *testing.T) {
 			return nil, fail
 		}
 		p.Begin(name)
-		return source.Disk(inside), nil
+		return warnedDisk{source.Disk(inside)}, nil
 	}
 	open := func() {
 		t.Helper()
@@ -445,6 +452,10 @@ func TestOpenArchives(t *testing.T) {
 	if n := opened.scan.Root.Find("x"); n == nil || n.Mark() != '=' {
 		t.Errorf("x is %v", n)
 	}
+	if a.errTitle != "Warning about the right side" || !slices.Equal(a.errTexts, []string{"Left out."}) {
+		t.Errorf("warnings: popup %q %q", a.errTitle, a.errTexts)
+	}
+	a.key(term.Rune('x'))
 	opened.Key(term.Key{Code: term.KeyEsc})
 	if a.Main != Screen(ts) {
 		t.Errorf("Esc: main %T", a.Main)
@@ -455,6 +466,10 @@ func TestOpenArchives(t *testing.T) {
 	if got := rootPaths(mainTree(t, a)); got != [2]string{left, inside} || reads != 1 {
 		t.Errorf("opened again: sides %q, %d reads", got, reads)
 	}
+	if a.errTitle != "Warning about the right side" {
+		t.Errorf("opened again: popup %q", a.errTitle)
+	}
+	a.key(term.Rune('x'))
 	a.Main = ts
 
 	// Changed, it is read again. Canceled, it stops reading and goes back.

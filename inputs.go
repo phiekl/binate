@@ -22,6 +22,7 @@ import (
 
 	"pxy.se/go/binate/internal/files"
 	"pxy.se/go/binate/internal/formats/archive"
+	"pxy.se/go/binate/internal/formats/cpio"
 	"pxy.se/go/binate/internal/formats/tar"
 	"pxy.se/go/binate/internal/formats/zip"
 )
@@ -50,11 +51,13 @@ type input struct {
 	format string
 	// repo is the directory a side of git in another repository than the
 	// current one is found from, and at where the argument's @ before
-	// what to compare is, else -1. Of an archive, at is where the colon
-	// after its file is, else -1, and inner what follows, what to compare
-	// in it (see child.within).
+	// what to compare is, else -1. Of an archive, at is where the @ or
+	// colon after its file is, else -1, set what follows an @, which of
+	// its archives to read (see archive.Format.Select), and inner what
+	// follows a colon, what to compare in it (see child.within).
 	repo  string
 	at    int
+	set   string
 	inner string
 }
 
@@ -75,8 +78,9 @@ const gitBackend = "git"
 // archiveFormats are the formats of archives read, by the backends that
 // name them, given as "tar:" without --git.
 var archiveFormats = map[string]archive.Format{
-	"tar": {Read: tar.Read, Detect: tar.Detect},
-	"zip": {Read: zip.Read, Detect: zip.Detect},
+	"cpio": {Read: cpio.Read, Detect: cpio.Detect, Select: cpio.Select},
+	"tar":  {Read: tar.Read, Detect: tar.Detect},
+	"zip":  {Read: zip.Read, Detect: zip.Detect},
 }
 
 // archiveBackends returns the backends of archives, sorted.
@@ -217,16 +221,6 @@ func (r *replayReader) Read(b []byte) (int, error) {
 	n := copy(b, p.buf[r.off:])
 	r.off += n
 	return n, nil
-}
-
-// archiveUsage returns the sides of archives as the usage lists them,
-// each followed by a comma, as "tar:file, ".
-func archiveUsage() string {
-	var b strings.Builder
-	for _, name := range archiveBackends() {
-		fmt.Fprintf(&b, "%s:file, ", name)
-	}
-	return b.String()
 }
 
 // isArchive reports whether the side is an archive, read by the child.
@@ -436,14 +430,18 @@ func resolveInputs(left, right string, archives bool) (inputs, error) {
 // checked without opening it. With archives, a file or a pipe is an
 // archive, of a format the child tells by its start. Anything else is
 // refused, a file too without archives. With archives, a path that names
-// nothing may be an archive's, followed by a colon and what to compare in
-// it (see splitArchive).
+// nothing may be an archive's, followed by an @ and which of its archives
+// to read, or a colon and what to compare in it (see splitArchive).
 func statInput(path string, archives bool) (input, error) {
 	info, err := os.Stat(path)
 	switch at := -1; {
 	case err != nil && archives:
 		if at = splitArchive(path, 0, false); at >= 0 {
-			return input{path: path[:at], kind: inputArchive, at: at, inner: path[at+1:]}, nil
+			side := input{path: path[:at], kind: inputArchive, at: at}
+			if side.set, side.inner, err = splitAfter(path[at:]); err != nil {
+				return input{}, fmt.Errorf("%s: %w", path, err)
+			}
+			return side, nil
 		}
 		fallthrough
 	case err != nil:
@@ -470,8 +468,9 @@ func archivePath(arg, backend string) string {
 
 // statArchive returns the side of backend, an archive's, arg names: a file,
 // or a pipe, as from a process substitution, following symlinks, maybe
-// followed by a colon and what to compare in it (see splitArchive). A
-// directory, a device or a socket is refused.
+// followed by an @ and which of its archives to read, of a format that
+// selects them, or a colon and what to compare in it (see splitArchive).
+// A directory, a device or a socket is refused.
 func statArchive(arg, backend string) (input, error) {
 	path := archivePath(arg, backend)
 	if path == "" {
@@ -481,7 +480,14 @@ func statArchive(arg, backend string) (input, error) {
 	switch {
 	case err != nil:
 		if at := splitArchive(arg, len(backend)+1, true); at >= 0 {
-			return input{path: archivePath(arg[:at], backend), kind: inputArchive, format: backend, at: at, inner: arg[at+1:]}, nil
+			side := input{path: archivePath(arg[:at], backend), kind: inputArchive, format: backend, at: at}
+			if side.set, side.inner, err = splitAfter(arg[at:]); err == nil && side.set != "" {
+				err = checkSet(backend, side.set)
+			}
+			if err != nil {
+				return input{}, fmt.Errorf("%s: %w", arg, err)
+			}
+			return side, nil
 		}
 		return input{}, fmt.Errorf("%s: %w", path, files.UnwrapPath(err))
 	case info.Mode().IsRegular() || info.Mode()&fs.ModeNamedPipe != 0:
@@ -492,14 +498,14 @@ func statArchive(arg, backend string) (input, error) {
 	return input{}, fmt.Errorf("%s: not a file or a pipe, which %s: reads an archive from", path, backend)
 }
 
-// splitArchive returns where the colon after an archive's file is in
+// splitArchive returns where the @ or colon after an archive's file is in
 // arg, the file starting at start, with a leading "~" expanded if expand:
-// the last colon with a file or a pipe before it, else -1. What follows is
-// what to compare in the archive, as the tree's titles show it (see
-// child.within). An argument that names a file whole is never split,
-// which allows a colon in an archive's name.
+// the last with a file or a pipe before it, else -1. What follows is what
+// splitAfter splits, as the tree's titles show it. An argument that names
+// a file whole is never split, which allows a colon or an @ in an
+// archive's name.
 func splitArchive(arg string, start int, expand bool) int {
-	for at := strings.LastIndexByte(arg, ':'); at > start; at = strings.LastIndexByte(arg[:at], ':') {
+	for at := strings.LastIndexAny(arg, ":@"); at > start; at = strings.LastIndexAny(arg[:at], ":@") {
 		path := arg[start:at]
 		if expand {
 			path = expandHome(path)
@@ -509,6 +515,38 @@ func splitArchive(arg string, start int, expand bool) int {
 		}
 	}
 	return -1
+}
+
+// splitAfter returns what follows an archive's file, from the @ or colon
+// after it, as "@1:usr/lib": which of its archives to read, after an @
+// and up to a colon, and what to compare in it, after the colon. An @
+// must be followed by archives.
+func splitAfter(s string) (set, inner string, err error) {
+	if s[0] == ':' {
+		return "", s[1:], nil
+	}
+	set, inner, _ = strings.Cut(s[1:], ":")
+	if set == "" {
+		return "", "", errors.New("no archives after the @ to select, as @1")
+	}
+	return set, inner, nil
+}
+
+// checkSet returns why set, given after an @, can't select archives of
+// format, if it can't.
+func checkSet(format, set string) error {
+	f := archiveFormats[format]
+	if f.Select == nil {
+		var selecting []string
+		for _, name := range archiveBackends() {
+			if archiveFormats[name].Select != nil {
+				selecting = append(selecting, name)
+			}
+		}
+		return fmt.Errorf("a %s archive holds no archives for @%s to select, as %s: does", format, set, orList(selecting))
+	}
+	_, err := f.Select(set)
+	return err
 }
 
 // isNull reports whether info is of the null device, character device 1:3
@@ -576,11 +614,11 @@ func decodeInputs(left, right, code string, git, archives bool) (inputs, error) 
 	return inputs{left: sides[0], right: sides[1]}, nil
 }
 
-// decodeArchive returns the side of an archive arg names, with the colon
-// after its file at at, or -1, as parseInputs found it, and whether it can
-// be one: given with the backend of an archive, as its format, or with
-// archives, without, and never with git. Without, one that starts as a
-// backend's name is one parseInputs found a file before a colon of, and
+// decodeArchive returns the side of an archive arg names, with the @ or
+// colon after its file at at, or -1, as parseInputs found it, and whether
+// it can be one: given with the backend of an archive, as its format, or
+// with archives, without, and never with git. Without, one that starts as
+// a backend's name is one parseInputs found a file before a colon of, and
 // may still name a file whole.
 func decodeArchive(arg string, at int, git, archives bool) (input, bool) {
 	name, ok := backendOf(arg)
@@ -594,10 +632,14 @@ func decodeArchive(arg string, at int, git, archives bool) (input, bool) {
 		side.format, start = name, len(name)+1
 	}
 	if at >= 0 {
-		if at <= start || arg[at] != ':' {
+		if at <= start || arg[at] != ':' && arg[at] != '@' {
 			return input{}, false
 		}
-		side.path, side.inner = arg[:at], arg[at+1:]
+		side.path = arg[:at]
+		var err error
+		if side.set, side.inner, err = splitAfter(arg[at:]); err != nil {
+			return input{}, false
+		}
 	}
 	if typed {
 		side.path = expandHome(side.path[start:])

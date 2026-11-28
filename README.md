@@ -7,9 +7,9 @@ SPDX-License-Identifier: MIT
 # binate
 
 binate compares directory trees side by side in the terminal. Either side can
-be a directory on disk, a git revision, the git index or work tree, or a tar or
-zip archive. It highlights differences in file contents and metadata and shows
-text changes line by line.
+be a directory on disk, a git revision, the git index or work tree, a tar or
+zip archive, or a Linux initrd. It highlights differences in file contents and
+metadata and shows text changes line by line.
 
 Open a subdirectory or nested archive as a comparison of its own, follow a file
 through its git history, or enable extraction to copy selected entries to disk.
@@ -89,11 +89,14 @@ Repeating this follows a file back through its history, one change at a time.
           file's last commit details"
      width="800">
 
-### Tar and zip archives
+### Archives and initrds
 
 Use `tar:archive` or `zip:archive` on either side to compare an archive with a
 directory, a git revision or another archive. Tar archives can be uncompressed
-or compressed with gzip, bzip2, xz, lzma, zstd or lz4. Use a pipe or process
+or compressed with gzip, bzip2, xz, lzma, zstd or lz4. Use `cpio:initrd` to
+compare an initrd as Linux unpacks it at boot. binate supports uncompressed
+cpio archives and the compression formats Linux supports for initrds. Use
+`cpio:initrd@1` to show only the second archive. Use a pipe or process
 substitution to compare a tree from another host or a container without first
 saving the archive to a file.
 
@@ -200,6 +203,12 @@ $ binate zip:app-1.0.zip ~/src/app
 $ binate tar:<(ssh host tar -C /etc -c .) /etc
 ```
 
+Compare the initrds of two kernels:
+
+```
+$ binate cpio:/boot/initrd.img-6.1 cpio:/boot/initrd.img-6.6
+```
+
 Compare a tarball and a zip archive with automatic format detection:
 
 ```
@@ -240,7 +249,7 @@ The build targets x86-64-v3 CPUs (roughly 2013 and later) by default.
 x86-64 or arm64, and a 32-bit build stops with an error saying so. Install
 `agitate` and `imaginate` as symlinks to `binate`, as in the build directory.
 Use `agitate` to compare git revisions without `-g` and `imaginate` to compare
-archives without `tar:` or `zip:`.
+archives without `cpio:`, `tar:` or `zip:`.
 
 `make man` builds binate(1) from [doc/binate.1.md](doc/binate.1.md) and
 binate-manual(7) from [doc/manual.md](doc/manual.md). It links the corresponding
@@ -254,10 +263,11 @@ footer date defaults to the last commit date of its Markdown source. Set
 
 binate has no TUI library: the terminal layer is written on `golang.org/x/term`
 and `golang.org/x/sys`. `go-landlock` provides the sandbox. For archive
-decompression, binate uses `ulikunitz/xz` for xz and lzma,
-`klauspost/compress` for zstd, `pierrec/lz4` for lz4 and Go's standard library
-for deflate, gzip and bzip2. The line diff is Go's `internal/diff`, changed to
-return line operations (BSD-3-Clause, see [LICENSES](LICENSES)).
+decompression, binate uses `ulikunitz/xz` for xz and lzma, `klauspost/compress`
+for zstd, `pierrec/lz4` for lz4 and Go's standard library for deflate, gzip and
+bzip2. binate uses `pxy.se/go/initrd` to read initrds, including archives
+compressed with lzo. The line diff is Go's `internal/diff`, changed to return
+line operations (BSD-3-Clause, see [LICENSES](LICENSES)).
 
 See [doc/CONTRIBUTING.md](doc/CONTRIBUTING.md) for conventions and
 [doc/testing.md](doc/testing.md) for what the tests cover.

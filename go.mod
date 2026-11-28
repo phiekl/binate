@@ -10,6 +10,7 @@ require (
 	golang.org/x/sys v0.49.0
 	golang.org/x/term v0.47.0
 	golang.org/x/text v0.39.0
+	pxy.se/go/initrd v0.1.0
 )
 
 require kernel.org/pub/linux/libs/security/libcap/psx v1.2.78 // indirect

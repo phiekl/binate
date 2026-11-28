@@ -346,7 +346,7 @@ func TestArchivesName(t *testing.T) {
 	help := s.Help(80)
 	for _, want := range []string{
 		"usage: imaginate [option]... left right",
-		"left                left archive, dir, tar:file, zip:file or git:dir@rev",
+		"left                left archive, dir, type:file or git:dir@rev",
 		"--quick",
 	} {
 		if !strings.Contains(help, want) {
@@ -374,9 +374,12 @@ func TestDetectFormat(t *testing.T) {
 		{"gzip", gzipped(t, tarOf(t, dir, nil)), "tar", ""},
 		{"zip", zipOf(t, dir, nil), "zip", ""},
 		{"zip of nothing", zipOf(t, t.TempDir(), nil), "zip", ""},
-		{"tar of nothing", make([]byte, 10240), "", "not a tar or zip archive by its start: give its format, as tar: or zip: before it"},
-		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a tar or zip archive"},
-		{"text", []byte("hello\n"), "", "not a tar or zip archive"},
+		{"cpio", cpioOf(t, dir), "cpio", ""},
+		{"initrd", append(cpioOf(t, dir), gzipped(t, cpioOf(t, dir))...), "cpio", ""},
+		{"gzipped cpio", gzipped(t, cpioOf(t, dir)), "cpio", ""},
+		{"tar of nothing", make([]byte, 10240), "", "not a cpio, tar or zip archive by its start: give its format, as cpio:, tar: or zip: before it"},
+		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, tar or zip archive"},
+		{"text", []byte("hello\n"), "", "not a cpio, tar or zip archive"},
 		{"empty", nil, "", "empty, not an archive"},
 	} {
 		got, err := detectFormat(func() io.Reader { return bytes.NewReader(tc.data) })
@@ -422,6 +425,11 @@ func TestDetectFormat(t *testing.T) {
 	p := &replay{src: bytes.NewReader(big)}
 	if got, err := detectFormat(p.start); got != "" || err != errDetectLimit || len(p.buf) > archive.DetectLimit+4096 {
 		t.Errorf("past the limit, from a pipe: %q, %v, %d bytes kept", got, err, len(p.buf))
+	}
+	// Zeros past it, as an initrd's padding, which Linux skips, could
+	// still be one.
+	if got, err := detectFormat(func() io.Reader { return io.LimitReader(zeros{}, 20<<20) }); got != "" || err != errDetectLimit {
+		t.Errorf("zeros past the limit: %q, %v", got, err)
 	}
 }
 
@@ -547,6 +555,11 @@ func TestWithinPaths(t *testing.T) {
 			t.Errorf("%s: root returned %t, error %v", inner, r != nil, err)
 		}
 	}
+	// A ".." taking an @ leaves the set to select, as one taking a colon
+	// leaves the path, and the set is refused, not dropped.
+	if r, err := c.within(0, root, "inner.tar@1/.."); err == nil || !strings.Contains(err.Error(), "@1/..") {
+		t.Errorf("inner.tar@1/..: root returned %t, error %v", r != nil, err)
+	}
 	// One before a colon that is no file is said to be no archive, a
 	// directory before a colon that ends the path too.
 	for inner, at := range map[string]string{
@@ -569,6 +582,20 @@ func TestWithinPaths(t *testing.T) {
 	c.read[0] = r
 	if h := c.header(); h.Sides[0].Inner != "app:" || r.Path("") != "outer.tar:app:" {
 		t.Errorf("header %+v, title %q", h.Sides[0], r.Path(""))
+	}
+	// The set of an archive's archives follows its path, not what is
+	// compared in it.
+	setRoot, err := archiveFormats["tar"].Read(bytes.NewReader(buf.Bytes()), blob, "outer.tar@1", &c.progress[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = setRoot.Close() }()
+	if c.read[0], err = c.within(0, setRoot, "app"); err != nil {
+		t.Fatal(err)
+	}
+	c.in.left.set, c.in.left.inner = "1", "app"
+	if h := c.header(); !strings.HasSuffix(h.Sides[0].Path, "/outer.tar@1") || h.Sides[0].Inner != "app" {
+		t.Errorf("header with a set %+v", h.Sides[0])
 	}
 }
 
@@ -1576,6 +1603,11 @@ func TestInputsEncode(t *testing.T) {
 	if in.left.kind != inputArchive || in.left.format != "zip" || in.left.path != archive || in.encode() != "ad,-1,-1" {
 		t.Errorf("zip side: %+v, encoded %q", in.left, in.encode())
 	}
+	// And of cpio, as given with cpio:.
+	in = gitIn("cpio:"+archive, other, false)
+	if in.left.kind != inputArchive || in.left.format != "cpio" || in.left.path != archive || in.encode() != "ad,-1,-1" {
+		t.Errorf("cpio side: %+v, encoded %q", in.left, in.encode())
+	}
 	// Run as imaginate, a file is an archive whose format the child tells,
 	// taken without a backend only so run, and a side given with one is
 	// as without.
@@ -1605,23 +1637,27 @@ func TestInputsEncode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		arg         string
-		archives    bool
-		path, inner string
-		format, enc string
+		arg              string
+		archives         bool
+		path, set, inner string
+		format, enc      string
 	}{
-		{"tar:" + archive + ":app-1.0/src", false, archive, "app-1.0/src", "tar", fmt.Sprintf("ad,%d,-1", len("tar:"+archive))},
-		{"zip:" + archive + ":a.tgz:b:c", false, archive, "a.tgz:b:c", "zip", fmt.Sprintf("ad,%d,-1", len("zip:"+archive))},
-		{"tar:" + colon + ":x", false, colon, "x", "tar", fmt.Sprintf("ad,%d,-1", len("tar:"+colon))},
-		{"tar:" + colon, false, colon, "", "tar", "ad,-1,-1"},
-		{archive + ":app", true, archive, "app", "", fmt.Sprintf("ad,%d,-1", len(archive))},
+		{"tar:" + archive + ":app-1.0/src", false, archive, "", "app-1.0/src", "tar", fmt.Sprintf("ad,%d,-1", len("tar:"+archive))},
+		{"zip:" + archive + ":a.tgz:b:c", false, archive, "", "a.tgz:b:c", "zip", fmt.Sprintf("ad,%d,-1", len("zip:"+archive))},
+		{"tar:" + colon + ":x", false, colon, "", "x", "tar", fmt.Sprintf("ad,%d,-1", len("tar:"+colon))},
+		{"tar:" + colon, false, colon, "", "", "tar", "ad,-1,-1"},
+		{archive + ":app", true, archive, "", "app", "", fmt.Sprintf("ad,%d,-1", len(archive))},
+		// Which archives of an initrd to read follow an @.
+		{"cpio:" + archive + "@1", false, archive, "1", "", "cpio", fmt.Sprintf("ad,%d,-1", len("cpio:"+archive))},
+		{"cpio:" + archive + "@0,2-:usr@x:y", false, archive, "0,2-", "usr@x:y", "cpio", fmt.Sprintf("ad,%d,-1", len("cpio:"+archive))},
+		{archive + "@1:usr", true, archive, "1", "usr", "", fmt.Sprintf("ad,%d,-1", len(archive))},
 	} {
 		in, err := parseInputs(tc.arg, other, false, tc.archives, "")
 		if err != nil {
 			t.Errorf("%q: %v", tc.arg, err)
 			continue
 		}
-		if in.left.path != tc.path || in.left.inner != tc.inner || in.left.format != tc.format || in.encode() != tc.enc {
+		if in.left.path != tc.path || in.left.set != tc.set || in.left.inner != tc.inner || in.left.format != tc.format || in.encode() != tc.enc {
 			t.Errorf("%q: %+v, encoded %q", tc.arg, in.left, in.encode())
 		}
 		if got, err := decodeInputs(tc.arg, other, in.encode(), false, tc.archives); err != nil || got != in {
@@ -1631,6 +1667,16 @@ func TestInputsEncode(t *testing.T) {
 	for _, arg := range []string{"tar:" + dir + ":x", "tar:" + archive + "x:y", "foo:" + archive + ":x"} {
 		if in, err := parseInputs(arg, other, false, false, ""); err == nil {
 			t.Errorf("%q: %+v", arg, in.left)
+		}
+	}
+	// Only a format of several archives in one selects them, by numbers.
+	for arg, want := range map[string]string{
+		"tar:" + archive + "@1":  "a tar archive holds no archives for @1 to select, as cpio: does",
+		"cpio:" + archive + "@x": `invalid archive "x"`,
+		"cpio:" + archive + "@":  "no archives after the @",
+	} {
+		if _, err := parseInputs(arg, other, false, false, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", arg, err, want)
 		}
 	}
 	// As imaginate, a side that starts as a backend's name is taken

@@ -100,18 +100,14 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 	s.Count(&o.verbose, "verbose", "v", "write debug messages (repeat for more)")
 	s.Bool(&o.version, "version", "V", "show version and exit")
 	s.Global("verbose", "version")
-	sides, directory := "%s dir, git:dir@rev, "+archiveUsage()+"-g rev, . or :", "with --git, find the repository from directory, as git -C"
+	sides, directory := "%s dir, git:dir@rev, type:file, -g rev|.|:", "with --git, find the repository from directory, as git -C"
 	cached := "with --git, compare left, or HEAD, with the index"
 	if gitOnly {
 		sides, directory = "%s [dir@]rev, . (work tree), : (index)", "find the repository from directory, as git -C"
 		cached = "compare left or HEAD with the index, as git diff --cached"
 	}
 	if o.archives {
-		forms := []string{"%s archive", "dir"}
-		for _, name := range archiveBackends() {
-			forms = append(forms, name+":file")
-		}
-		sides = orList(append(forms, "git:dir@rev"))
+		sides = orList([]string{"%s archive", "dir", "type:file", "git:dir@rev"})
 	}
 	s.Arg(&o.left, "left", fmt.Sprintf(sides, "left"))
 	s.Arg(&o.right, "right", fmt.Sprintf(sides, "right"))

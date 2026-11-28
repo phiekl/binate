@@ -31,6 +31,7 @@ anything. The man page,
 - [Git](#git)
 - [Tar archives](#tar-archives)
 - [Zip archives](#zip-archives)
+- [Cpio archives and initrds](#cpio-archives-and-initrds)
 - [Imaginate](#imaginate)
 - [Comparing](#comparing)
 - [Tree view](#tree-view)
@@ -57,25 +58,31 @@ or **git diff** to compare individual files.
 appears as added or removed. Any path to the null device works, including a
 symlink. Only one side can be the null device.
 
-Use **tar:** or **zip:** to identify a file, FIFO or process substitution such
-as **<(**_command_**)** as an archive. [Imaginate](#imaginate) also accepts
-these inputs without a prefix. Other devices and sockets are refused without
-opening them.
+Use **cpio:**, **tar:** or **zip:** to identify a file, FIFO or process
+substitution such as **<(**_command_**)** as an archive. [Imaginate](#imaginate)
+also accepts these inputs without a prefix. Other devices and sockets are
+refused without opening them.
 
-An archive may be followed by a colon and a path in it, compared in place of
-the whole archive, as **tar:app-1.0.tar:app-1.0**. The path names a directory or
-a file read as an archive, which may be followed by another colon and a path in
+An archive may be followed by a colon and a path in it, compared in place of the
+whole archive, as **tar:app-1.0.tar:app-1.0**. The path names a directory or a
+file read as an archive, which may be followed by another colon and a path in
 that, as in **zip:fw.zip:boot.tar.gz:etc**. This compares what **o** opens (see
-[Opening](#opening)), written as the tree's titles show it. The archive's file
-ends at the last colon with a file or a pipe before it, unless the whole
-argument names something that exists (see [Caveats](#caveats)). A path in an
-archive is taken whole if the archive has an entry by that name, even one that
-can't be read, and else ends at the last colon with an entry before it, which
-must be an archive. A **..** after a colon stays in the archive before it, as
-**a.tar:app/..** names the top of **a.tar**, and names nothing without one.
+[Opening](#opening)), written as the tree's titles show it. Put the **@** and
+archive selection immediately after the initrd name and before any path inside
+it (see [Selecting archives](#selecting-archives)). An existing path takes
+precedence over a suffix. Otherwise, **binate** splits at the last colon or
+**@** with an existing file or pipe before it (see [Caveats](#caveats)). Inside
+an archive, an exact entry name takes precedence, even if the entry can't be
+read. Otherwise, **binate** splits at the last colon or **@** with an existing
+entry before it and opens that entry as an archive. A **..** after a colon
+stays inside that archive. For example, **a.tar:app/..** names the top of
+**a.tar**.
 **imaginate** takes the same form without a prefix, as in **imaginate
 app-1.0.tar:app-1.0 app-1.1.tar:app-1.1**. If the path names nothing, or a file
-that is no archive, reading fails as for an archive that can't be read.
+that is no archive, reading fails as for an archive that can't be read. Warnings
+about the archives on the way, as of an initrd's odc archive, are shown too,
+each after the name of its archive, and also with such an error, as the path may
+be in what they left out.
 
 An input may be named by a file descriptor **binate** inherits, as **/dev/fd/3**
 given with **3<**_directory_, and is then the directory that descriptor is open
@@ -85,17 +92,18 @@ besides take free ones.
 Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
-**-** and **.**, as a URL's scheme is. The backends are **git**, **tar** and
-**zip**, and any other name is an error. As **imaginate**, an archive with a
-path in it, as **app-1.0.tar:app-1.0**, is taken as a path instead where a file
-**app-1.0.tar** exists. A path of that form, as a directory named **notes:old**,
-is given as **./notes:old**. A revision of the current repository, as
-**HEAD:src**, takes **-g**. With **git:**, the rest names a repository's
-directory and, after an **@**, a revision, its work tree or its index (see
-[Other repositories](#other-repositories)). With **tar:** or **zip:**, it names
-a file or pipe holding a tar or zip archive (see [Tar archives](#tar-archives)
-and [Zip archives](#zip-archives)). Either side can use any of these prefixes,
-a directory path or **/dev/null**.
+**-** and **.**, as a URL's scheme is. The backends are **git**, **cpio**,
+**tar** and **zip**, and any other name is an error. **imaginate** treats
+**app-1.0.tar:app-1.0** as a path inside **app-1.0.tar** when that archive
+exists and the full argument doesn't name an existing path. For a literal path
+with a colon, use a leading **./**, as in **./notes:old**. A revision of the
+current repository, as **HEAD:src**, takes **-g**. With **git:**, the rest names
+a repository's directory and, after an **@**, a revision, its work tree or its
+index (see [Other repositories](#other-repositories)). With **cpio:**, **tar:**
+or **zip:**, it names a file or pipe holding an archive of that format (see [Tar
+archives](#tar-archives), [Zip archives](#zip-archives) and [Cpio archives and
+initrds](#cpio-archives-and-initrds)). Either side can use any of these
+prefixes, a directory path or **/dev/null**.
 
 ## Options
 
@@ -669,13 +677,92 @@ When comparing against disk, **binate** treats timestamps whose whole seconds
 differ by at most one as equal. This accounts for tools that round DOS
 timestamps up or down. Two archive timestamps are compared exactly.
 
+## Cpio archives and initrds
+
+Use **cpio:**_file_, as in **cpio:/boot/initrd.img**, to compare a Linux initrd
+from a file or a pipe. The same input combinations are available as for [tar
+archives](#tar-archives). **binate** shows the tree Linux has after unpacking
+the initrd at boot. An initrd is any mix of uncompressed cpio archives and
+compressed streams of them, with zero padding between, as dracut and
+initramfs-tools write an uncompressed early microcode archive followed by a
+compressed main archive. All archives are applied in order to one tree.
+
+Archives can be of the newc or crc format, and compressed with gzip, bzip2,
+lzma, xz, lzo, lz4 or zstd, the compressions Linux supports. Compression is told
+from each stream's first bytes, as Linux tells it. lz4 must be of the legacy
+format, which Linux requires (**lz4 -l**). An archive may continue in the next
+stream of the same compression, as when parts of it are compressed separately,
+and an uncompressed archive may start at an offset that isn't a multiple of
+four. Linux rejects both, and **binate** reads them anyway. A crc archive's
+checksums are checked, and a bad one fails reading. Linux stops unpacking at an
+archive of the odc format, keeping what it unpacked before. **binate** shows
+that tree too, and warns in a popup over it that the rest isn't shown. A pipe is
+still read to its end first, and an error decompressing the stream that holds
+the odc archive still fails reading. A filesystem image that Linux would mount
+as a RAM disk instead of unpacking is an error too. A file holding only zeros is
+an empty tree. With **-g**, an argument beginning **cpio:** is a git revision
+expression.
+
+**binate** uses **pxy.se/go/initrd** to read initrds. Compressed parts are
+decompressed into the same unnamed temporary file in **TMPDIR** that holds the
+files' contents, and their space is freed once the files are copied, where the
+filesystem supports it. A pipe is copied there first, as for a zip archive.
+
+### Selecting archives
+
+Append **@** and a selection to an initrd path to show only those archives.
+Archives are numbered from 0 in the order they appear, so **cpio:initrd.img@1**
+selects the second archive. Separate numbers with commas and use **-** for
+ranges, as in **@0,2**, **@1-3**, **@2-** or **@-1**. **binate** reads the
+archives in order and builds the tree from the selected entries. A selected hard
+link can still get its contents from an entry in an unselected archive. If a
+selected entry needs a missing parent directory, **binate** creates it and shows
+**—** for its mode, owner and times. An archive number past the end of the
+initrd is an error unless reading stopped at an odc archive. The **@** comes
+before a colon and a path in the initrd, as in **cpio:initrd.img@1:usr/lib**,
+and follows an initrd in another archive, as in **tar:boot.tar:initrd.img@1**
+(see [Inputs](#inputs)). **imaginate** takes it after an initrd without a
+prefix. Only initrds hold archives to select.
+
+### Cpio entries and metadata
+
+Entries are applied as Linux applies them, which differs from extracting a tar
+archive. Each name is looked up when its entry is applied, through symlinks in
+its parent directories, absolute ones from the root of the initrd. An entry
+whose parent directory doesn't exist is skipped, as Linux skips it. One whose
+lookup fails otherwise, as through a symlink loop, is skipped too. **binate**
+creates no parent directories, unless archives are selected (see [Selecting
+archives](#selecting-archives)). A later entry of a different type replaces the
+existing entry unless it is a nonempty directory. For entries of the same type,
+a regular file is overwritten, a directory or device node takes the new owner,
+mode and mtime, and a symlink is replaced.
+
+Hard links are matched by their inode and device numbers until a trailer entry,
+as Linux matches them. A hard link may then refer to a file of an earlier
+archive that has no trailer. The data of the last name that has any is the
+file's. Device numbers beyond Linux's range wrap as Linux wraps them.
+Directory mtimes are set from the corresponding archive entries after unpacking.
+The root takes the mode, owner and mtime of a **.** entry. Without one, Linux's
+rootfs keeps its own, and the panels show **—** for them. Entries Linux skips,
+such as those of names longer than **PATH_MAX**, don't appear. A symlink with an
+empty target, which Linux creates, doesn't appear either. A popup shows up to
+five unpacking warnings and the number of additional warnings. Entry warnings
+include the archive number when the initrd has multiple archives, counting
+an odc archive that stops unpacking.
+
+Every cpio entry records its mode, numeric owner and mtime to the second. When
+comparing an archive with disk, **binate** compares mtimes by their seconds.
+
 ## Imaginate
 
-The **imaginate** symlink accepts tar and zip archives as bare files or pipes,
-as in **imaginate old.tar.gz new.zip**. It looks for a tar header after
-decompressing the start if necessary, using up to 16 MiB of input. It detects
-zip from an opening entry, a single-part split marker or the end record of an
-empty zip or zip64 archive.
+The **imaginate** symlink accepts cpio, tar and zip archives as bare files or
+pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
+/boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or tar header
+after decompressing the start if necessary, using up to 16 MiB of input. A cpio
+header may follow zeros, as Linux skips them, and must be a whole header of the
+newc, crc or odc format. A tar archive of a file named as a cpio header's
+start isn't taken for one. It detects zip from an opening entry, a
+single-part split marker or the end record of an empty zip or zip64 archive.
 
 For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
@@ -689,9 +776,9 @@ runs on the loading screen so both sides can read concurrently. The header
 uses a generic archive label until the pipe's format is known. Errors while
 detecting a pipe appear in the same popup as archive read errors.
 
-Directories, **/dev/null** and explicit **tar:**, **zip:** and **git:** inputs
-work as they do with **binate**. **imaginate** rejects **-g**, **--cached**
-and **-C**. Use **agitate** or **binate -g** for those options.
+Directories, **/dev/null** and explicit **cpio:**, **tar:**, **zip:** and
+**git:** inputs work as they do with **binate**. **imaginate** rejects **-g**,
+**--cached** and **-C**. Use **agitate** or **binate -g** for those options.
 
 ## Comparing
 

@@ -32,13 +32,17 @@ tree, or one of the following.
 - **tar:**_file_ selects a tar archive, uncompressed or compressed with gzip,
   bzip2, xz, lzma, zstd or lz4.
 - **zip:**_file_ selects a zip archive.
+- **cpio:**_file_ selects an initrd, as Linux unpacks it at boot.
+  Append **@**_selection_ to show only the selected archives, numbered from 0.
+  For example, **@1** selects the second archive, **@0,2** selects the first
+  and third, and **@2-** selects the third and all later archives.
 
-Either archive format accepts a file or a pipe, as in
-**tar:<(ssh host tar -C /etc -c .)**. A colon and a path after an archive
-compare a directory or an archive in it instead, as in
-**tar:app-1.0.tar:app-1.0**. Use **imaginate old.tar.gz new.zip** to
-compare tar and zip archives without prefixes. **imaginate** rejects **-g**,
-**--cached** and **-C**. Use **diff**(1) to compare individual files.
+Each archive format accepts a file or a pipe, as in **tar:<(ssh host tar -C /etc
+-c .)**. A colon and a path after an archive compare a directory or an archive
+in it instead, as in **tar:app-1.0.tar:app-1.0**. Use **imaginate old.tar.gz
+new.zip** to compare cpio, tar and zip archives without prefixes.
+**imaginate** rejects **-g**, **--cached** and **-C**. Use **diff**(1) to
+compare individual files.
 
 See [**binate-manual**(7)](manual.md) for the full reference.
 

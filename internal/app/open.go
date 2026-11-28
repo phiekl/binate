@@ -206,6 +206,10 @@ func (t *TreeScreen) open(n *scan.Node, which [2]bool) {
 	}
 	if files == [2]source.File{} {
 		t.app.Main = t.opened(withModes(roots, archives), within, at, archives)
+		// Shown again, as when they were read.
+		if title, texts := warningTexts(archiveWarnings(roots, archives)); title != "" {
+			t.app.ShowError(title, texts...)
+		}
 		return
 	}
 	t.readOpened(roots, within, at, archives, files, names, keys)
@@ -312,12 +316,30 @@ func (t *TreeScreen) readOpened(roots [2]source.Root, within, at [2]string, arch
 			}
 			return t.opened(withModes(roots, archives), within, at, archives)
 		},
+		Warnings: func() [2][]string { return archiveWarnings(roots, archives) },
 		Back: func() {
 			keep()
 			t.app.Main = t
 		},
 		Cancel: func() { once.Do(func() { close(stop) }) },
 	})
+}
+
+// warner is an archive's root, which may say what reading it left out.
+type warner interface {
+	Warnings() []string
+}
+
+// archiveWarnings returns what reading each of roots, those marked in
+// archives as archives opened, left out.
+func archiveWarnings(roots [2]source.Root, archives [2]bool) [2][]string {
+	var w [2][]string
+	for i, root := range roots {
+		if r, ok := root.(warner); ok && archives[i] {
+			w[i] = r.Warnings()
+		}
+	}
+	return w
 }
 
 // gitModer is an archive's root, which can take the modes git records.

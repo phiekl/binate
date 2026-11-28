@@ -82,35 +82,39 @@ waits for it.
   confirms when git is installed.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
-- **Inputs:** Child input encoding preserves explicit `tar:` and `zip:`
-  sides, and a colon and a path after an archive, split at the last colon
-  with a file before it, as one in the archive's name allows, with or
-  without a prefix. A side as `imaginate` takes it that starts as an unknown
-  backend's name is taken only with a file before a colon, whole if a file
-  has its whole name, and one of `git:` never. The default path mode refuses
-  bare files, pipes, FIFOs and `/dev/zero` without waiting. A bare
-  `/dev/null` path or symlink represents an empty tree opposite a directory or
-  revision. It is refused on both sides. The combined archive size is known
-  for regular files, including zero-length files. A pipe makes the total
-  unknown.
-  An archive read in another for a colon path adds its size to the total and
-  what is read of it to the amount read, and is stopped as the other side
-  fails. The path is shown cleaned while it is read, and in the header
-  opposite git as the tree's titles show what was opened, an entry with a
-  colon in its name too. A `..` after a colon stays in the archive before
-  it, and names nothing without one. An entry by the whole name, or by a
-  name before a colon, that can't be read fails rather than one before
-  another colon being opened. A directory or a symlink before a colon, a
-  trailing one too, is said to be no archive.
+- **Inputs:** Child input encoding preserves explicit `cpio:`, `tar:` and `zip:`
+  sides, and a colon and a path after an archive, split at the last colon with a
+  file before it, as one in the archive's name allows, with or without a prefix,
+  and an `@` and the archives to select of an initrd before them. A side as
+  `imaginate` takes it that starts as an unknown backend's name is taken only
+  with a file before a colon, whole if a file has its whole name, and one of
+  `git:` never. An `@` after a tar archive, or without archives after it, is
+  refused. The default path mode refuses bare files, pipes, FIFOs and
+  `/dev/zero` without waiting. A bare `/dev/null` path or symlink represents an
+  empty tree opposite a directory or revision. It is refused on both sides. The
+  combined archive size is known for regular files, including zero-length files.
+  A pipe makes the total unknown. An archive read in another for a colon path
+  adds its size to the total and what is read of it to the amount read, and is
+  stopped as the other side fails. The path is shown cleaned while it is read,
+  and in the header opposite git as the tree's titles show what was opened, an
+  entry with a colon in its name too, and an archive's `@` and archives to
+  select after its path. A `..` after a colon stays in the archive before it,
+  and names nothing without one. One taking an `@` leaves the archives to
+  select, which are then refused. An entry by the whole name, or by a name
+  before a colon, that can't be read fails rather than one before another colon
+  being opened. A directory or a symlink before a colon, a trailing one too, is
+  said to be no archive.
 
   As `imaginate`, the child detects bare archive files. Directories,
   `/dev/null` and explicit prefixes work as in `binate`. Detection recognises
-  plain and gzipped tar and both populated and empty zip archives. An empty
-  tar archive, gzipped text, plain text and a zero-byte input are rejected
-  with a hint to use a prefix. The format probe is capped at 16 MiB, and
-  pipe reads replay the buffered prefix. Read errors, including ones during gzip
-  detection, are propagated. The options `-g`, `--cached` and `-C` are
-  refused with a hint to use `agitate`.
+  plain and gzipped tar, both populated and empty zip archives, and plain and
+  gzipped cpio archives and an initrd of both. An empty tar archive, gzipped
+  text, plain text and a zero-byte input are rejected with a hint to use a
+  prefix. The format probe is capped at 16 MiB, and pipe reads replay the
+  buffered prefix. A skippable zstd frame or zeros past the cap give the
+  cap's error, as an initrd's padding could be longer. Read errors, including
+  ones during gzip detection, are propagated. The options `-g`, `--cached`
+  and `-C` are refused with a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -177,6 +181,18 @@ waits for it.
   `+mtime`. Its panel omits mode and owner. Tests reject directories,
   devices, an empty `zip:` argument, invalid zip data, zero-byte input and
   unknown prefixes. Read errors use the same popup as tar.
+- **Cpio archives:** The tests compare an initrd with its source tree,
+  another directory and a tar archive, and read one from `/dev/fd/3`. An
+  initrd of an uncompressed archive followed by a gzipped one, as dracut
+  writes it, compares as the tree of both. An initrd with an odc archive
+  shows the archives before it, under a warning that a key closes. The
+  warning is shown, named, also when a tar archive in that initrd is compared
+  after a colon, and with the error of a path in the archives after the odc
+  one. The archives selected after an `@` compare as their own tree, of either
+  archive, given with `cpio:`, as `imaginate` takes it with a directory in it
+  after a colon, and in a tar archive. Tests reject directories, devices, an
+  empty `cpio:` argument, invalid data, zero-byte input, a number past the
+  last archive, a selection that isn't one, and an `@` after a tar archive.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -340,10 +356,44 @@ waits for it.
   counts distinct bytes, including for overlapping or out-of-order reads.
   A source read at any offset, as a file of another archive, is read
   directly too. A root read into a temporary file after another stores its
-  files, and copies its archive, after the other's, frees the copy without
-  touching them, and the file truncated back leaves them intact. A
+  files, copies its archive and decompresses parts after the other's, frees
+  that space without touching them, and the file truncated back leaves them
+  intact. A
   directory of a root, as one opened, has the entries below it, with their
   paths in the archive.
+  Scratch space, as compressed parts are decompressed to, follows the copy
+  and the scratch space before it, reads back what was written, and is freed
+  with the copy, while files stored after it are kept. Scratch space written
+  while another is, or after a file is stored, fails rather than overwriting
+  it, as does copying the archive after a file is stored.
+- **formats/cpio:** An initrd of an uncompressed early microcode archive and a
+  main archive, uncompressed or compressed with gzip, zstd or lzo, reads as the
+  tree of both, the later replacing a file of the earlier. Hard links count
+  their names, a fifo's too, devices keep their numbers, and the root takes a
+  `.` entry's mode. Linux's rules apply. A symlink in a parent, absolute too, is
+  followed, and entries with missing parent directories are skipped. A trailer
+  ends the matching of hard links. Without a `.` entry, the root has no recorded
+  metadata. Owners, setuid bits and mtimes to the second are kept.
+
+  An initrd from a file and from a pipe read the same, with progress reaching
+  the input's size. Reading rejects zero-byte input, garbage, truncated archives
+  and a RAM disk image. Reading stops at an archive of the odc format, as Linux
+  does, keeping the archives before it, and warns of it, also of one in a
+  compressed part, or followed by data that can't be read. An entry Linux skips
+  is warned of, with its archive's number if there are several, an odc archive
+  counted too, and past five such warnings only their count is. Reading stops
+  storing files once the source is stopped, also within a file of several
+  chunks. A file of zeros is an empty tree. Failing to decompress to the
+  temporary file says so. Detection recognises newc, odc, archives after zeros
+  and compressed ones, but not a tar archive of a file named as a cpio header's
+  start, gzipped text, a magic alone or zeros. Fuzzing checks that inputs are
+  detected and read or rejected without a panic, and walks each tree that reads.
+
+  Archive selection builds the tree from selected entries in archive order.
+  Missing parent directories are created without recorded modes, owners or
+  times. Selected hard links keep their data even when the entry supplying it
+  is excluded. Archive numbers past the last archive, invalid syntax and an
+  empty selection are rejected.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field
@@ -455,8 +505,10 @@ waits for it.
   Attribute tests cover ignoring owners and times beside git and omitting
   modes or owners absent from an archive.
 
-  The read screen shows loading progress, then opens the tree on success.
-  On failure, it hides the loading box and shows a side-specific error.
+  The read screen shows loading progress, then opens the tree on success,
+  with any warnings of reading in a popup over it, titled by their sides,
+  which a key closes. On failure, it hides the loading box and shows a
+  side-specific error.
   Any key, including Ctrl+c, closes the popup and ends the loop with the
   error. If the terminal is already too small or shrinks below the minimum,
   the loop ends immediately.
@@ -465,26 +517,26 @@ waits for it.
   with o or Enter, or either side with h or Right, closing with Esc, and Esc
   going back. Directories of different names open one after the other on each
   side. o says why symlinks don't open, and why a file can't be read as an
-  archive without a reader. An archive opened shows the read screen, then
-  the tree, and opens at once when opened again, unless its file changed.
-  An archive opened opposite a side compared as git has git's modes in a
-  copy, the one kept keeping its own. Canceled with Esc, or failing, once
-  the popup is closed, it goes back to the tree without quitting, and is
-  read again next time. The files of both sides opened are closed once read,
-  that of the right too when reading the left fails. An archive kept is found
-  again in the read of the archive holding it, through a directory of it too,
-  and not once that archive is read again, its name, size and time unchanged.
-  One on disk isn't found once copied over with its size and time kept.
-  A tree comparing nothing, given so or with every attribute turned off, opens
-  a comparison comparing nothing, also when the archives opened record owners
-  its sides didn't. A file edited in a directory opened inside another is
-  compared again in each tree it was opened from, where its side was opened,
-  both sides or the left alone, and only there. A tree comparing nothing, as
-  owners its sides don't record were asked for, keeps them for archives opened
-  after their disabled row is selected in the Compare popup. A file edited on
-  one side is compared again where the other side has it too, as base and
-  base/a share it, with base/a named directly or through a symlink, in the
-  comparison opened and the tree it was opened from.
+  archive without a reader. An archive opened shows the read screen, then the
+  tree, with a popup of what reading it left out, and opens at once when opened
+  again, the popup shown again, unless its file changed. An archive opened
+  opposite a side compared as git has git's modes in a copy, the one kept
+  keeping its own. Canceled with Esc, or failing, once the popup is closed, it
+  goes back to the tree without quitting, and is read again next time. The files
+  of both sides opened are closed once read, that of the right too when reading
+  the left fails. An archive kept is found again in the read of the archive
+  holding it, through a directory of it too, and not once that archive is read
+  again, its name, size and time unchanged. One on disk isn't found once copied
+  over with its size and time kept. A tree comparing nothing, given so or with
+  every attribute turned off, opens a comparison comparing nothing, also when
+  the archives opened record owners its sides didn't. A file edited in a
+  directory opened inside another is compared again in each tree it was opened
+  from, where its side was opened, both sides or the left alone, and only there.
+  A tree comparing nothing, as owners its sides don't record were asked for,
+  keeps them for archives opened after their disabled row is selected in the
+  Compare popup. A file edited on one side is compared again where the other
+  side has it too, as base and base/a share it, with base/a named directly or
+  through a symlink, in the comparison opened and the tree it was opened from.
 - **diff:** side-by-side alignment, line ends (CR+LF throughout, mixed, lone CR,
   no final line feed), the size limit and binary input, and in-line changes,
   including the length cap and escapes inside changes. Fuzzing checks that every
