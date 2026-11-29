@@ -82,9 +82,9 @@ waits for it.
   confirms when git is installed.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
-- **Inputs:** Child input encoding preserves explicit `cpio:`, `tar:`, `uki:`
-  and `zip:` sides, and a colon and a path after an archive, split at the last
-  colon with a file before it, as one in the archive's name allows, with or
+- **Inputs:** Child input encoding preserves explicit `cpio:`, `erofs:`, `tar:`,
+  `uki:` and `zip:` sides, and a colon and a path after an archive, split at the
+  last colon with a file before it, as one in the archive's name allows, with or
   without a prefix, and an `@` and the archives to select of an initrd before
   them. A side as `imaginate` takes it that starts as an unknown backend's name
   is taken only with a file before a colon, whole if a file has its whole name,
@@ -108,7 +108,8 @@ waits for it.
   As `imaginate`, the child detects bare archive files. Directories,
   `/dev/null` and explicit prefixes work as in `binate`. Detection recognises
   plain and gzipped tar, both populated and empty zip archives, and plain and
-  gzipped cpio archives and an initrd of both. An empty tar archive, gzipped
+  gzipped cpio archives and an initrd of both, and EROFS images, compressed
+  or not, where `mkfs.erofs` is installed. An empty tar archive, gzipped
   text, plain text and a zero-byte input are rejected with a hint to use a
   prefix. The format probe is capped at 16 MiB, and pipe reads replay the
   buffered prefix. A skippable zstd frame or zeros past the cap give the
@@ -199,6 +200,10 @@ waits for it.
   opened with `o`, or given after the image and a colon, compares with the
   directory it was made of. Tests reject an empty `uki:` argument, with an
   example of `.efi`, garbage, zero-byte input and a stub without a kernel.
+- **EROFS images:** The tests compare an image with the tree it was made of,
+  a compressed one with a directory and with the uncompressed one, as
+  `imaginate` tells them, in a tar archive after a colon, and read from
+  `/dev/fd/3`. They need `mkfs.erofs` and are skipped without it.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -417,6 +422,23 @@ waits for it.
   stub, a cpio archive or nothing.
   Fuzzing checks that inputs are detected and read or rejected without a
   panic, and walks each tree that reads.
+- **formats/erofs:** Images that `mkfs.erofs` makes of a tar archive, of
+  every type of entry, uncompressed, in chunks, and compressed with lz4hc,
+  lzma, deflate and zstd, with tail packing, fragments, deduplicated data and
+  legacy indexes, read as the same tree. Modes, setuid bits, owners, hard
+  links, symlink targets and device numbers are kept, and mtimes to the
+  nanosecond. Names that aren't valid UTF-8 keep their bytes, for a
+  directory, a file and a symlink, whose contents and target are read. A file
+  whose data is on an extra device is shown, but can't be opened.
+
+  An image from a file and from a pipe read the same, with progress reaching
+  the size of a pipe. Reading stops once the source is stopped, and rejects
+  zero-byte input, garbage, a short or truncated image and a super block
+  whose checksum fails. Detection recognises an image by the magic number of
+  its super block and its block size, but not zeros or a zip archive.
+  Fuzzing checks that inputs are detected and read or rejected without a
+  panic, and walks each tree that reads. The tests need `mkfs.erofs` and are
+  skipped without it.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field

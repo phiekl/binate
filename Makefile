@@ -79,6 +79,7 @@ FUZZ_TESTS := \
 	git:FuzzParseTree git:FuzzLooseHeader git:FuzzApplyDelta git:FuzzParseEntry git:FuzzIndex \
 	git:FuzzParseConfig git:FuzzResolve git:FuzzCommitGraph \
 	formats/cpio:FuzzRead \
+	formats/erofs:FuzzRead \
 	formats/tar:FuzzRead \
 	formats/uki:FuzzRead \
 	formats/zip:FuzzRead

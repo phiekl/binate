@@ -364,12 +364,17 @@ func TestArchivesName(t *testing.T) {
 // from a file or a pipe, whose start is read once and replayed.
 func TestDetectFormat(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"f": "x\n"})
-	for _, tc := range []struct {
+	type detectCase struct {
 		name string
 		data []byte
 		want string
 		err  string
-	}{
+	}
+	var images []detectCase
+	if _, err := exec.LookPath("mkfs.erofs"); err == nil {
+		images = append(images, detectCase{"erofs", erofsOf(t, dir), "erofs", ""}, detectCase{"compressed erofs", erofsOf(t, dir, "-zlz4hc"), "erofs", ""})
+	}
+	for _, tc := range append(images, []detectCase{
 		{"tar", tarOf(t, dir, nil), "tar", ""},
 		{"gzip", gzipped(t, tarOf(t, dir, nil)), "tar", ""},
 		{"zip", zipOf(t, dir, nil), "zip", ""},
@@ -377,11 +382,11 @@ func TestDetectFormat(t *testing.T) {
 		{"cpio", cpioOf(t, dir), "cpio", ""},
 		{"initrd", append(cpioOf(t, dir), gzipped(t, cpioOf(t, dir))...), "cpio", ""},
 		{"gzipped cpio", gzipped(t, cpioOf(t, dir)), "cpio", ""},
-		{"tar of nothing", make([]byte, 10240), "", "not a cpio, tar, uki or zip archive by its start: give its format, as cpio:, tar:, uki: or zip: before it"},
-		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, tar, uki or zip archive"},
-		{"text", []byte("hello\n"), "", "not a cpio, tar, uki or zip archive"},
+		{"tar of nothing", make([]byte, 10240), "", "not a cpio, erofs, tar, uki or zip archive by its start: give its format, as cpio:, erofs:, tar:, uki: or zip: before it"},
+		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, erofs, tar, uki or zip archive"},
+		{"text", []byte("hello\n"), "", "not a cpio, erofs, tar, uki or zip archive"},
 		{"empty", nil, "", "empty, not an archive"},
-	} {
+	}...) {
 		got, err := detectFormat(func() io.Reader { return bytes.NewReader(tc.data) })
 		if got != tc.want || tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
 			t.Errorf("%s: %q, %v, want %q, %q", tc.name, got, err, tc.want, tc.err)
@@ -1612,6 +1617,11 @@ func TestInputsEncode(t *testing.T) {
 	in = gitIn("uki:"+archive, other, false)
 	if in.left.kind != inputArchive || in.left.format != "uki" || in.left.path != archive || in.encode() != "ad,-1,-1" {
 		t.Errorf("uki side: %+v, encoded %q", in.left, in.encode())
+	}
+	// And of erofs, as given with erofs:.
+	in = gitIn("erofs:"+archive, other, false)
+	if in.left.kind != inputArchive || in.left.format != "erofs" || in.left.path != archive || in.encode() != "ad,-1,-1" {
+		t.Errorf("erofs side: %+v, encoded %q", in.left, in.encode())
 	}
 	// Run as imaginate, a file is an archive whose format the child tells,
 	// taken without a backend only so run, and a side given with one is

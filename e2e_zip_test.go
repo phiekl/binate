@@ -189,7 +189,7 @@ func TestZipErrors(t *testing.T) {
 		{[]string{"zip:", dir}, "no archive after zip:, as zip:old.zip", false},
 		{[]string{"zip:" + garbage, dir}, garbage + ": not a zip archive", true},
 		{[]string{"zip:" + empty, dir}, empty + ": empty, not a zip archive", true},
-		{[]string{"rar:" + empty, dir}, "unknown backend \"rar\", not git, cpio, tar, uki or zip", false},
+		{[]string{"rar:" + empty, dir}, "unknown backend \"rar\", not git, cpio, erofs, tar, uki or zip", false},
 	} {
 		code, out := failing(t, binateWithin(t, 10*time.Second, tc.args...), tc.popup)
 		if code != 2 || !strings.Contains(out, tc.want) {

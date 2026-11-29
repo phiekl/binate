@@ -23,6 +23,7 @@ import (
 	"pxy.se/go/binate/internal/files"
 	"pxy.se/go/binate/internal/formats/archive"
 	"pxy.se/go/binate/internal/formats/cpio"
+	"pxy.se/go/binate/internal/formats/erofs"
 	"pxy.se/go/binate/internal/formats/tar"
 	"pxy.se/go/binate/internal/formats/uki"
 	"pxy.se/go/binate/internal/formats/zip"
@@ -79,10 +80,11 @@ const gitBackend = "git"
 // archiveFormats are the formats of archives read, by the backends that
 // name them, given as "tar:" without --git.
 var archiveFormats = map[string]archive.Format{
-	"cpio": {Read: cpio.Read, Detect: cpio.Detect, Select: cpio.Select},
-	"tar":  {Read: tar.Read, Detect: tar.Detect},
-	"uki":  {Read: uki.Read, Detect: uki.Detect, Extension: "efi"},
-	"zip":  {Read: zip.Read, Detect: zip.Detect},
+	"cpio":  {Read: cpio.Read, Detect: cpio.Detect, Select: cpio.Select},
+	"erofs": {Read: erofs.Read, Detect: erofs.Detect},
+	"tar":   {Read: tar.Read, Detect: tar.Detect},
+	"uki":   {Read: uki.Read, Detect: uki.Detect, Extension: "efi"},
+	"zip":   {Read: zip.Read, Detect: zip.Detect},
 }
 
 // archiveBackends returns the backends of archives, sorted.

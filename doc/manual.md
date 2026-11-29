@@ -33,6 +33,7 @@ anything. The man page,
 - [Zip archives](#zip-archives)
 - [Cpio archives and initrds](#cpio-archives-and-initrds)
 - [Unified kernel images](#unified-kernel-images)
+- [EROFS images](#erofs-images)
 - [Imaginate](#imaginate)
 - [Comparing](#comparing)
 - [Tree view](#tree-view)
@@ -59,8 +60,8 @@ or **git diff** to compare individual files.
 appears as added or removed. Any path to the null device works, including a
 symlink. Only one side can be the null device.
 
-Use **cpio:**, **tar:**, **uki:** or **zip:** to identify a file, FIFO or
-process substitution such as **<(**_command_**)** as an archive.
+Use **cpio:**, **erofs:**, **tar:**, **uki:** or **zip:** to identify a file,
+FIFO or process substitution such as **<(**_command_**)** as an archive.
 [Imaginate](#imaginate) also accepts these inputs without a prefix. Other
 devices and sockets are refused without opening them.
 
@@ -94,19 +95,19 @@ Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
 **-** and **.**, as a URL's scheme is. The backends are **git**, **cpio**,
-**tar**, **uki** and **zip**, and any other name is an error. **imaginate**
-treats **app-1.0.tar:app-1.0** as a path inside **app-1.0.tar** when that
-archive exists and the full argument doesn't name an existing path. For a
-literal path with a colon, use a leading **./**, as in **./notes:old**. A
+**erofs**, **tar**, **uki** and **zip**, and any other name is an error.
+**imaginate** treats **app-1.0.tar:app-1.0** as a path inside **app-1.0.tar**
+when that archive exists and the full argument doesn't name an existing path.
+For a literal path with a colon, use a leading **./**, as in **./notes:old**. A
 revision of the current repository, as **HEAD:src**, takes **-g**. With
 **git:**, the rest names a repository's directory and, after an **@**, a
 revision, its work tree or its index (see [Other
-repositories](#other-repositories)). With **cpio:**, **tar:**, **uki:** or
-**zip:**, it names a file or pipe holding an archive of that format (see [Tar
-archives](#tar-archives), [Zip archives](#zip-archives), [Cpio archives and
-initrds](#cpio-archives-and-initrds) and [Unified kernel
-images](#unified-kernel-images)). Either side can use any of these prefixes, a
-directory path or **/dev/null**.
+repositories](#other-repositories)). With **cpio:**, **erofs:**, **tar:**,
+**uki:** or **zip:**, it names a file or pipe holding an archive of that format
+(see [Tar archives](#tar-archives), [Zip archives](#zip-archives), [Cpio
+archives and initrds](#cpio-archives-and-initrds), [Unified kernel
+images](#unified-kernel-images) and [EROFS images](#erofs-images)). Either side
+can use any of these prefixes, a directory path or **/dev/null**.
 
 ## Options
 
@@ -795,18 +796,43 @@ mode 0644, and the panels show **—** for those, which aren't compared. With
 **binate** reads UKIs with **pxy.se/go/uki**. A pipe is copied to the unnamed
 temporary file in **TMPDIR** first, as for a zip archive.
 
+## EROFS images
+
+Use **erofs:**_file_, as in **erofs:system.img**, to compare an EROFS image from
+a file or a pipe. The same input combinations are available as for [tar
+archives](#tar-archives). EROFS is a read-only file system of Linux, used for
+container layers, Android system partitions and live systems. **binate** shows
+its tree as Linux mounts it, each file's contents decompressed.
+
+**binate** reads uncompressed files and files compressed with lz4, lzma,
+deflate or zstd. It supports fragments, tail packing, deduplicated data,
+48-bit block addresses and compressed metadata. An unsupported incompatible
+feature or a bad superblock checksum prevents the image from opening. When a
+regular file needs an extra device or uses an unsupported compression mapping,
+**binate** marks it unreadable and shows the rest of the image.
+
+**binate** keeps the image's filenames, modes, numeric owners and mtimes,
+including nanoseconds. Entries that share an inode appear as hard links.
+Extended attributes aren't shown. With **-g**, an argument beginning
+**erofs:** is a git revision expression.
+
+**binate** reads EROFS images with **pxy.se/go/erofs**. A pipe is copied to
+the unnamed temporary file in **TMPDIR** first, as for a zip archive.
+
 ## Imaginate
 
-The **imaginate** symlink accepts cpio, tar, uki and zip archives as bare files
-or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
+The **imaginate** symlink accepts cpio, erofs, tar, uki and zip archives as bare
+files or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
 /boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or tar header
 after decompressing the start if necessary, using up to 16 MiB of input. A cpio
 header may follow zeros, as Linux skips them, and must be a whole header of the
 newc, crc or odc format. A tar archive of a file named as a cpio header's start
-isn't taken for one. It detects zip from an opening entry, a single-part split
-marker or the end record of an empty zip or zip64 archive. It detects a UKI from
-its PE headers in the first MiB, of a **.linux** section or the stub of an
-addon. UKI detection ignores the COFF symbol table.
+isn't taken for one. It detects an EROFS image by the magic number of its super
+block, 1024 bytes in, and a block size Linux takes. It detects zip from an
+opening entry, a single-part split marker or the end record of an empty zip or
+zip64 archive. It detects a UKI from its PE headers in the first MiB, of a
+**.linux** section or the stub of an addon. UKI detection ignores the COFF
+symbol table.
 
 For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
@@ -820,10 +846,10 @@ runs on the loading screen so both sides can read concurrently. The header
 uses a generic archive label until the pipe's format is known. Errors while
 detecting a pipe appear in the same popup as archive read errors.
 
-Directories, **/dev/null** and explicit **cpio:**, **tar:**, **uki:**, **zip:**
-and **git:** inputs work as they do with **binate**. **imaginate** rejects
-**-g**, **--cached** and **-C**. Use **agitate** or **binate -g** for those
-options.
+Directories, **/dev/null** and explicit **cpio:**, **erofs:**, **tar:**,
+**uki:**, **zip:** and **git:** inputs work as they do with **binate**.
+**imaginate** rejects **-g**, **--cached** and **-C**. Use **agitate** or
+**binate -g** for those options.
 
 ## Comparing
 
