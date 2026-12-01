@@ -364,7 +364,8 @@ waits for it.
 
   The mode returned by `Open` agrees with `Stat`, including in git mode.
   A regular archive file is read directly. A pipe is copied into the
-  temporary file, and the copy's space can be freed after reading. Progress
+  temporary file, its blocks of zeros left as holes that read as zeros, and
+  the copy's space can be freed after reading. Progress
   counts distinct bytes, including for overlapping or out-of-order reads.
   A source read at any offset, as a file of another archive, is read
   directly too. A root read into a temporary file after another stores its

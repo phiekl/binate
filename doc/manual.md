@@ -643,9 +643,9 @@ beginning **zip:** is a git revision expression.
 The zip central directory is at the end of the archive. **binate** reads it
 directly from a file, or from where another archive opened in the tree stores
 it. For a pipe, or a file in a git revision, it copies the archive into the
-temporary file first, then frees the space used by that copy where the
-filesystem supports it. The loading box shows read progress for both kinds of
-input.
+temporary file first, with holes for blocks of zeros, then frees the space used
+by that copy where the filesystem supports it. The loading box shows read
+progress for both kinds of input.
 
 ### Zip entries and metadata
 

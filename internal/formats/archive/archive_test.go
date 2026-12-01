@@ -261,6 +261,29 @@ func TestReaderAt(t *testing.T) {
 	}
 }
 
+// TestReaderAtSparse checks that an archive copied, as a pipe, leaves
+// its blocks of zeros as holes in the blob, at its end too, and reads
+// them as zeros.
+func TestReaderAtSparse(t *testing.T) {
+	data := strings.Repeat("\x00", 8*zeroBlock) + "x" + strings.Repeat("\x00", 8*zeroBlock)
+	r := newRoot(t, nil)
+	ra, size, err := r.ReaderAt(struct{ io.Reader }{strings.NewReader(data)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, size)
+	if _, err := ra.ReadAt(b, 0); err != nil || string(b) != data {
+		t.Fatalf("read %d bytes, %v", size, err)
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(int(r.blob.Fd()), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Size != size || st.Blocks*512 > 2*zeroBlock && canSparse(t, r.blob.Name()) {
+		t.Errorf("blob of %d bytes, %d allocated", st.Size, st.Blocks*512)
+	}
+}
+
 // TestShared checks that a root read into a blob after another stores
 // its files after the other's, copying an archive and decompressing parts
 // there too, and frees that space without touching the other's files, and that the blob
@@ -428,6 +451,30 @@ func TestScratchOrder(t *testing.T) {
 	if got := contents(t, r, "f"); got != "stored" {
 		t.Errorf("f holds %q", got)
 	}
+}
+
+// canSparse reports whether the file system of dir leaves holes where a
+// file is written past its end, or extended by its size, as the copy of
+// an archive leaves its blocks of zeros.
+func canSparse(t *testing.T, dir string) bool {
+	t.Helper()
+	f, err := os.CreateTemp(dir, "sparse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err := f.WriteAt([]byte("x"), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(2 << 20); err != nil {
+		t.Fatal(err)
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+		t.Fatal(err)
+	}
+	return st.Blocks*512 < 1<<20
 }
 
 // canPunch reports whether the file system of dir can punch holes, as

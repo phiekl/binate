@@ -163,11 +163,19 @@ func (r *Root) ReaderAt(src io.Reader, p *Progress) (io.ReaderAt, int64, error) 
 	case SizedReaderAt:
 		return p.CountAt(f), f.Size(), nil
 	}
-	w := &blobWriter{w: io.NewOffsetWriter(r.blob, r.base)}
-	n, err := io.Copy(w, p.Count(src))
+	if r.buf == nil {
+		r.buf = make([]byte, copyBuffer)
+	}
+	// Its blocks of zeros left as holes, as stored files' are, and those
+	// at its end made by the blob's size.
+	n, err := r.store(p.Count(src), r.base, r.buf)
+	if err == nil {
+		err = r.blob.Truncate(r.base + n)
+	}
+	var pathErr *fs.PathError
 	switch {
-	case w.err != nil:
-		return nil, 0, fmt.Errorf("copying the archive to %s: %w", r.blob.Name(), w.err)
+	case errors.As(err, &pathErr) && (pathErr.Op == "write" || pathErr.Op == "truncate"):
+		return nil, 0, fmt.Errorf("copying the archive to %s: %w", r.blob.Name(), pathErr.Err)
 	case err != nil:
 		return nil, 0, err
 	}
@@ -254,20 +262,6 @@ func (s *Scratch) ReadAt(b []byte, off int64) (int, error) {
 // errOrder is of space at the root's start written out of the order of
 // ReaderAt, Scratch and Store, which would overwrite what was written.
 var errOrder = errors.New("archive space written out of order")
-
-// blobWriter keeps an error writing w, to tell it from one reading.
-type blobWriter struct {
-	w   io.Writer
-	err error
-}
-
-func (b *blobWriter) Write(p []byte) (int, error) {
-	n, err := b.w.Write(p)
-	if err != nil {
-		b.err = err
-	}
-	return n, err
-}
 
 // New returns the root, empty, of an archive of format, as "tar", shown
 // as name, whose files' contents are written to blob, after what it holds
