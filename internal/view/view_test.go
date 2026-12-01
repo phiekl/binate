@@ -1423,3 +1423,33 @@ func TestReverses(t *testing.T) {
 		t.Error("reverses(Reverse attribute) = false")
 	}
 }
+
+// TestTreeNote checks that an entry's note, as a partition's type, follows
+// its name dimmed, escaped as names are, and is shortened before it.
+func TestTreeNote(t *testing.T) {
+	root := &scan.Node{L: scan.Side{Kind: scan.Dir}, R: scan.Side{Kind: scan.Dir}, State: scan.Differ}
+	p1 := &scan.Node{
+		Name: "p1", Parent: root, State: scan.Differ, Own: scan.Content, Data: scan.Differ,
+		L: scan.Side{Kind: scan.File, Note: "EFI System"},
+		R: scan.Side{Kind: scan.File, Note: "Linux\x1b"},
+	}
+	root.Children = []*scan.Node{p1}
+	m := tree.New(root)
+	v := &TreeView{Styles: colors.Default(), Left: "a", Right: "b"}
+	scr := term.NewScreen(70, 8)
+	v.Draw(scr, m, TreeStatus{})
+	want := " file │   p1  EFI System        |  file │   p1  Linux\\x1b\n"
+	if got := strings.SplitAfter(panes(scr), "\n")[0]; got != want {
+		t.Errorf("panes:\n%q\nwant:\n%q", got, want)
+	}
+	line := strings.SplitAfter(panes(scr), "\n")[0]
+	x := len([]rune(line[:strings.Index(line, "EFI")])) + 1
+	if c := scr.Cell(x, 1); c.R != 'E' || !strings.HasPrefix(c.Style.SGR, v.Styles.Border.SGR+";") {
+		t.Errorf("note's cell %q in %q, want the border's style", c.R, c.Style.SGR)
+	}
+	scr = term.NewScreen(40, 8)
+	v.Draw(scr, m, TreeStatus{})
+	if got := strings.SplitAfter(panes(scr), "\n")[0]; !strings.Contains(got, "p1  E…") {
+		t.Errorf("narrow panes:\n%q", got)
+	}
+}

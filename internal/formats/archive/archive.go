@@ -1229,7 +1229,7 @@ func (r *Root) Entry(rel string, follow bool) (source.Entry, error) {
 	return source.Entry{
 		Mode: st.Mode, Size: st.Size, Uid: st.Uid, Gid: st.Gid, Rdev: st.Rdev,
 		Mtime: st.Mtime, MtimePrecision: st.MtimePrecision, Target: st.Target,
-		Implied: st.Implied,
+		Implied: st.Implied, Note: st.Note,
 	}, nil
 }
 

@@ -140,6 +140,9 @@ type statRow struct {
 	mark     rune
 	// key, if set, is what is compared instead of the value shown.
 	key string
+	// detail is set for one of the details an archive records (see
+	// stat.Stat), compared only with the other side's.
+	detail bool
 	// failed is set for an error.
 	failed bool
 	// path is set for the path row, shortened in the middle, linked to
@@ -231,6 +234,15 @@ func statRows(sd *StatSide, compare scan.Attrs, home string) []statRow {
 		plain("mode", "—", 0, 0)
 	} else {
 		plain("size", sizeValue(st, sd.Entries), sizeAttr, '|')
+		// What the archive records of it besides, marked where it
+		// differs, though the tree doesn't compare it, as recorded
+		// rather than shown, which may look the same.
+		for _, d := range st.Details {
+			rows = append(rows, statRow{label: d.Label, value: display.Name(d.Value), key: d.Value, compared: true, mark: '~', detail: true})
+		}
+		if st.Bare {
+			return rows
+		}
 		if sd.Unrecorded&scan.Mode != 0 || st.Implied {
 			plain("mode", "—", 0, 0)
 		} else {
@@ -463,6 +475,7 @@ func drawPanels(s *term.Screen, p Panes, y, rows int, sides [2]StatSide, compare
 	var bright bool
 	if both {
 		all[0], all[1] = alignRows(all[0], all[1])
+		all[0], all[1] = alignDetails(all[0], all[1])
 		lt, rt := l.Mode&unix.S_IFMT, r.Mode&unix.S_IFMT
 		if lt != rt {
 			// The type differs, which says all; a file's size opposite
@@ -473,6 +486,17 @@ func drawPanels(s *term.Screen, p Panes, y, rows int, sides [2]StatSide, compare
 					case "type":
 						all[i][j].compared, all[i][j].mark = true, '!'
 					case "size":
+						all[i][j].compared = false
+					}
+				}
+			}
+		}
+		if len(l.Details) == 0 || len(r.Details) == 0 {
+			// Opposite an entry without any, as a file on disk, they
+			// say nothing of a difference.
+			for i := range all {
+				for j := range all[i] {
+					if all[i][j].detail {
 						all[i][j].compared = false
 					}
 				}
@@ -548,7 +572,9 @@ func drawPanels(s *term.Screen, p Panes, y, rows int, sides [2]StatSide, compare
 			switch {
 			case both && differs(row, all[1-i]):
 				highlight = panelMarkStyle(row.mark, bright, st)
-				if i == 0 {
+				// A detail the left side lacks, as a partition's boot
+				// flag, is marked from the right.
+				if i == 0 || row.detail {
 					s.Set(p.Mark, y+1+j, row.mark, 1, highlight)
 				}
 			case itemDiffers(row, all[1-i]):
@@ -578,6 +604,48 @@ func alignRows(l, r []statRow) ([]statRow, []statRow) {
 		r = pad(r, ri, li-ri)
 	}
 	return l, r
+}
+
+// alignDetails returns l and r with their details (see stat.Stat), where
+// both have some, starting on the same row and aligned by their labels,
+// a blank row opposite one the other side lacks, so that a mark between
+// them is of the same field.
+func alignDetails(l, r []statRow) ([]statRow, []statRow) {
+	run := func(rows []statRow) (int, int) {
+		start := slices.IndexFunc(rows, func(row statRow) bool { return row.detail })
+		if start < 0 {
+			return 0, 0
+		}
+		end := start
+		for end < len(rows) && rows[end].detail {
+			end++
+		}
+		return start, end
+	}
+	ls, le := run(l)
+	rs, re := run(r)
+	if ls == le || rs == re {
+		return l, r
+	}
+	a, b := l[ls:le], r[rs:re]
+	var ml, mr []statRow
+	// Blank rows first, for both to start on the same row.
+	ml = append(ml, make([]statRow, max(rs-ls, 0))...)
+	mr = append(mr, make([]statRow, max(ls-rs, 0))...)
+	for i, j := 0, 0; i < len(a) || j < len(b); {
+		switch {
+		case i < len(a) && j < len(b) && a[i].label == b[j].label:
+			ml, mr = append(ml, a[i]), append(mr, b[j])
+			i, j = i+1, j+1
+		case i < len(a) && !slices.ContainsFunc(b[j:], func(row statRow) bool { return row.label == a[i].label }):
+			ml, mr = append(ml, a[i]), append(mr, statRow{})
+			i++
+		default:
+			ml, mr = append(ml, statRow{}), append(mr, b[j])
+			j++
+		}
+	}
+	return slices.Concat(l[:ls], ml, l[le:]), slices.Concat(r[:rs], mr, r[re:])
 }
 
 // panelMarkStyle returns the style of a field's mark and value: its

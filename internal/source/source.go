@@ -121,6 +121,8 @@ type Entry struct {
 	// disk, which a work tree's status compares, or zero.
 	Ino   uint64
 	Ctime time.Time
+	// Note, if set, says what an entry of an archive is (see stat.Stat).
+	Note string
 }
 
 // File is an open regular file.

@@ -47,6 +47,23 @@ type Stat struct {
 	// archive, where they may differ from this system's names of its ids,
 	// or are "" to look the names up.
 	User, Group string
+	// Note, if set, says what an entry of an archive is, after its name in
+	// the tree, as a partition's type.
+	Note string
+	// Details are more of what an archive records of an entry, shown after
+	// its size in the panel, as a partition's place on its disk. They are
+	// not compared in the tree, as its contents are.
+	Details []Detail
+	// Bare is set for an entry of an archive that has no mode, owner, links
+	// or times at all, as a partition, which the panel then leaves out
+	// rather than show as not recorded.
+	Bare bool
+}
+
+// Detail is a field of what an archive records of an entry, its label
+// short, as a panel's are.
+type Detail struct {
+	Label, Value string
 }
 
 // mask is what is asked of statx: the basic fields and the birth time.

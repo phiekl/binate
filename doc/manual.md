@@ -579,9 +579,8 @@ A read error opens a box titled **Unable to read the left side** or **Unable
 to read the right side**. Pressing any key closes the box, prints the error
 and exits with status 2. On a terminal too small for the box, **binate**
 prints the error and exits immediately. Once an archive has loaded, **r**
-rescans the loaded tree. Changes to the archive file require a new session,
-but for a disk image's partitions, whose table a rescan reads again (see
-[Disk images](#disk-images)).
+rescans the loaded tree. Restart the comparison to reread a changed tar file.
+See [Disk images](#disk-images) for how rescans handle changes to disk images.
 
 ### Tar entries and metadata
 
@@ -827,45 +826,63 @@ the unnamed temporary file in **TMPDIR** first, as for a zip archive.
 ## Disk images
 
 Use **disk:**_file_, as in **disk:disk.img**, to compare the partitions of a
-disk image from a file or a pipe. The same input combinations are available as
-for [tar archives](#tar-archives). **binate** reads a GPT, and an MBR with its
-logical partitions, as Linux reads them. Where the primary GPT is corrupt,
-**binate** reads the backup at the end of the image, as fdisk does, while Linux
-reads it then only when booted with its **gpt** option, and otherwise only
-checks it against a valid primary. A GPT's sector size, 512 to 4096 bytes, is
-told by where its header is. An MBR is read in sectors of 512 bytes. An error
-reading a logical partition's table fails the image, where Linux keeps the
-logical partitions before it.
+disk image from a file or a pipe. It supports the same input combinations as
+[tar archives](#tar-archives). **binate** reads GPT and MBR partition tables,
+including logical partitions. It detects a GPT's sector size, from 512 to
+4096 bytes, from the location of its header. It reads MBRs using 512-byte
+sectors.
 
-Each partition is a file named by the number Linux gives it, as **p1**, or
-**p5** for the first logical partition. An extended partition, which holds the
-logical ones, isn't shown, whatever its size. Partitions differ as a whole.
-Press **o** on one to open the archive or EROFS image in it, or give it after
-the image and a colon, as **disk:disk.img:p2** (see [Opening](#opening) and
-[Inputs](#inputs)). An MBR partition that extends beyond the end of the image is
-truncated, and one that starts beyond it is left out, as Linux adds them. A GPT
-partition that ends beyond it is left out, as Linux takes its entry to be
-invalid. Either way a warning says so.
+Each partition appears as a file named by its Linux partition number, such as
+**p1**, or **p5** for the first logical partition. An extended partition serves
+as a container for logical partitions and is omitted from the tree. The tree
+shows the type dimmed after the partition name, as in
+**p2  Linux root (x86-64)**. For unfamiliar types, it shows the GPT type GUID
+or an MBR label such as **type 9c**. The panels show the partition's size
+followed by its table details.
 
-The table records no mode, owner or times of its partitions. Their files have
-mode 0644, and the panels show **—** for those, which aren't compared. With
-**-g**, an argument beginning **disk:** is a git revision expression.
+- **part**: its type, with an MBR type's number, as **Linux (83)**.
+- **name** and **uuid**: a GPT partition's name, if it has one, and its GUID.
+- **boot**: **yes** for an MBR partition with its boot flag set.
+- **start**: where it starts in the image, in bytes and in sectors.
+- **attrs**: a GPT partition's attribute flags, such as **read-only** for a
+  Linux root partition, or **bit 48** for a flag without a name.
 
-**binate** reads partition tables with **pxy.se/go/diskpart**. Partitions are
-not copied to the temporary file, as an image may be large. Those of an image in
-a file are read from the file, and changes to it during the session show in
-them. Those of an image in another archive are read from where that archive
-stores it. A pipe is copied to the unnamed temporary file in **TMPDIR** first,
-as for a zip archive, and its partitions are read from that copy. Once an image
-file has changed, **r** reads its table again, as a partition may have moved,
-and warns again of partitions left out. An image replaced by another file, as
-by renaming one over it, is still read as it was until opened again. An image
-opened in another's partition is read again from where that partition was.
+The panels align details by label and mark differences in the recorded values,
+even when the displayed text is identical. A field present on one side only,
+such as **boot**, is marked against a blank row. The tree mark compares only
+the partitions' contents. The panels for a partition end after the table details
+because a partition has no file mode, owner, link count or timestamps.
+
+Press **o** on a partition to open the archive or EROFS image it contains.
+To open it from the command line, append the partition name after a colon, as
+in **disk:disk.img:p2** (see [Opening](#opening) and [Inputs](#inputs)).
+With **-g**, an argument beginning **disk:** is a git revision expression.
+
+**binate** reads partition tables with **pxy.se/go/diskpart**. If the primary
+GPT is corrupt, **binate** reads the backup at the end of the image, as fdisk
+does. Linux also checks the backup against a valid primary and recovers from
+it only when booted with the **gpt** option. An error reading an extended boot
+record causes **binate** to reject the image. Linux keeps any logical partitions
+it read before the error.
+
+As on Linux, **binate** truncates an MBR partition that extends past the end of
+the image. It skips MBR partitions starting beyond the image and GPT partitions
+ending beyond it. Each truncation or omission of this kind produces a warning.
+
+**binate** reads partitions directly from the image file or from the image's
+location in an enclosing archive. For a pipe, it copies the image to the
+unnamed temporary file in **TMPDIR** first, as for a zip archive.
+
+Changes made in place are visible in the partition data. After such a change,
+**r** rereads the partition table so moved partitions can be found, and repeats
+any warnings about omitted partitions. If you replace an image by renaming
+another file over it, reopen the image to read the replacement. Rescanning a
+disk image opened inside a partition uses the partition's original location.
 
 ## Imaginate
 
-The **imaginate** symlink accepts cpio, disk, erofs, tar, uki and zip archives
-as bare files or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
+The **imaginate** symlink accepts cpio, disk, erofs, tar, uki and zip inputs as
+bare files or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
 /boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or tar header
 after decompressing the start if necessary, using up to 16 MiB of input. A cpio
 header may follow zeros, as Linux skips them, and must be a whole header of the
@@ -875,9 +892,9 @@ block, 1024 bytes in, and a block size Linux takes. It detects zip from an
 opening entry, a single-part split marker or the end record of an empty zip or
 zip64 archive. It detects a UKI from its PE headers in the first MiB, of a
 **.linux** section or the stub of an addon. UKI detection ignores the COFF
-symbol table. It detects a disk image by a protective MBR, as of a GPT whose
-primary header is corrupt too, or by an MBR with valid boot flags and a
-partition. A disk image without partitions takes **disk:**.
+symbol table. It detects a disk image by a protective MBR, even if the primary
+GPT header is corrupt, or by an MBR with valid boot flags and a partition.
+Use **disk:** explicitly for an MBR image with no partitions.
 
 For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
@@ -1001,7 +1018,9 @@ and **?** (one that could not be read), in the colours **ls** gives them by
 default, an executable file in green. A directory has a **▸** or **▾** before
 its name and a **/** after it. A symlink shows its target after **->**, and a
 submodule the first 12 digits of its commit after **@**, or **(no commits)** for
-a repository in the work tree with none yet. In a git work tree, the letters of
+a repository in the work tree with none yet. A disk image's partition shows its
+type, dimmed, after its name, as **p1  EFI System** (see [Disk
+images](#disk-images)). In a git work tree, the letters of
 each entry's status come before the type (see [Status](#status)). The mark (see
 [Marks](#marks)) is shown once per row, in a column of its own between the two
 boxes. The bottom border of each box shows the selected row and the number of
@@ -1118,6 +1137,9 @@ per row:
   major and minor number.
 - **size**: in bytes, from 1 KiB also in binary units, as **4300 (4.2 KiB)**.
   For a directory, the number of entries the scan found.
+- Additional details recorded by the input format, such as a partition's type
+  and start. The panels mark differences in these fields. A partition's panel
+  ends with these details (see [Disk images](#disk-images)).
 - **mode**: the permission bits in octal, with setuid, setgid and sticky.
 - **owner**: user and group, by name where **/etc/passwd** and **/etc/group**
   name them, then by number.
@@ -1401,11 +1423,10 @@ again, on either side, shows it at once, without reading it again, unless its
 file has changed since, by its size, its modification time or, in a git revision
 or the index, its blob. A file on disk is also told by its inode and change
 time, as a file copied over it with **cp -p** may keep its size and modification
-time. A file read in place from a disk image's file, as an archive in a
-partition, is told by the image's device, inode and change time too, as the
-image may change under it. An archive inside another is read again once the
-other is, as it may have changed and kept all three. A read that fails, or is
-stopped, frees the space it took. Each side, **/dev/null** too, as a commit's
+time. For an archive read directly from a partition, **binate** also checks
+the disk image's device, inode and change time. Rereading an outer archive also
+invalidates cached archives inside it. A failed or canceled read frees the
+space it used. Each side, **/dev/null** too, as a commit's
 trees may put a revision in its place, creates its temporary file at the start,
 before Landlock applies, as the restricted process can't create one later. If
 that fails, opening an archive on that side says why, while the rest of

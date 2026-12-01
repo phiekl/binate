@@ -65,6 +65,9 @@ type Side struct {
 	// Implied is set for an entry of an archive that records no mode, owner
 	// or mtime of it, as a directory it doesn't list, which aren't compared.
 	Implied bool
+	// Note, if set, says what an entry of an archive is, as a partition's
+	// type, shown after its name, and not compared (see stat.Stat).
+	Note string
 	// Err is why this side could not be read fully: its type, a
 	// directory's entries, a symlink's target or a file's contents.
 	Err error
@@ -820,6 +823,7 @@ func readSide(root source.Root, rel string, follow bool) (Side, source.Entry) {
 		Uid:            e.Uid,
 		Gid:            e.Gid,
 		Implied:        e.Implied,
+		Note:           e.Note,
 	}
 	switch sd.Kind {
 	case Dir:

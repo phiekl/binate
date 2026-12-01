@@ -6,6 +6,7 @@ package view
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -691,5 +692,95 @@ func TestStatRowsGitStatus(t *testing.T) {
 	}
 	if rows := statRows(&StatSide{Path: "/r/f", Missing: true}, scan.DefaultAttrs, ""); len(rows) != 2 {
 		t.Errorf("rows without a status: %+v", rows)
+	}
+}
+
+// TestPanelDetails checks that the details an archive records of an entry
+// follow its size, marked where they differ from the other side's, as
+// recorded though they look the same, but not opposite an entry without
+// any, and that a bare entry, as a partition, has no mode, owner, links or
+// times shown.
+func TestPanelDetails(t *testing.T) {
+	part := func(typ, start string) *stat.Stat {
+		return &stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 512, Implied: true, Bare: true, Details: []stat.Detail{
+			{Label: "part", Value: typ}, {Label: "start", Value: start},
+		}}
+	}
+	l := StatSide{Stat: part("EFI System", "1048576"), InArchive: true}
+	r := StatSide{Stat: part("Linux\x1b", "1048576"), InArchive: true}
+	text := strings.Join(panelRowsText(drawPanelsOn(14, 11, [2]StatSide{l, r})), "\n")
+	for _, want := range []string{
+		marked(" part │ EFI System", '~', " part │ Linux\\x1b"),
+		pair("start │ 1048576", "start │ 1048576"),
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("without %q:\n%s", want, text)
+		}
+	}
+	if i, j := strings.Index(text, "size │"), strings.Index(text, "part │"); i < 0 || j < i {
+		t.Errorf("details not after the size:\n%s", text)
+	}
+	for _, label := range []string{"mode │", "owner │", "links │", "mtime │", "ctime │", "atime │"} {
+		if strings.Contains(text, label) {
+			t.Errorf("bare, with %q:\n%s", label, text)
+		}
+	}
+
+	// A tab shown as the backslash and t of the other.
+	tab := StatSide{Stat: part("A\tB", "1048576"), InArchive: true}
+	escaped := StatSide{Stat: part(`A\tB`, "1048576"), InArchive: true}
+	text = strings.Join(panelRowsText(drawPanelsOn(14, 11, [2]StatSide{tab, escaped})), "\n")
+	if want := marked(` part │ A\tB`, '~', ` part │ A\tB`); !strings.Contains(text, want) {
+		t.Errorf("without %q:\n%s", want, text)
+	}
+
+	disk := StatSide{Stat: file(t, 512, 0o644, "2026-11-02 14:10:00"), Entries: -1}
+	text = strings.Join(panelRowsText(drawPanelsOn(14, 11, [2]StatSide{l, disk})), "\n")
+	if !strings.Contains(text, " part │ EFI System") || strings.Contains(text, "~") || !strings.Contains(text, "mode │ 0644") {
+		t.Errorf("opposite a file without details:\n%s", text)
+	}
+}
+
+// TestPanelDetailsAligned checks that details are aligned by their labels,
+// a blank row opposite one the other side lacks, as an MBR partition's
+// boot flag, which is marked from either side, so that each mark is of
+// the same field on both.
+func TestPanelDetailsAligned(t *testing.T) {
+	part := func(details ...stat.Detail) StatSide {
+		return StatSide{Stat: &stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 512, Implied: true, Bare: true, Details: details}, InArchive: true}
+	}
+	plain := part(stat.Detail{Label: "part", Value: "Linux (83)"}, stat.Detail{Label: "start", Value: "512 (sector 1)"})
+	boot := part(stat.Detail{Label: "part", Value: "Linux (83)"}, stat.Detail{Label: "boot", Value: "yes"}, stat.Detail{Label: "start", Value: "1024 (sector 2)"})
+	// The boot row with only the mark opposite it.
+	alone := func(row string, right bool) string {
+		line := []rune(strings.Repeat(" ", 38))
+		if right {
+			line = []rune(pair("", row))
+		} else {
+			copy(line, []rune(row))
+		}
+		line[37] = '~'
+		return string(line)
+	}
+	for _, tc := range []struct {
+		sides [2]StatSide
+		want  []string
+	}{
+		{[2]StatSide{plain, boot}, []string{
+			pair(" part │ Linux (83)", " part │ Linux (83)"),
+			alone(" boot │ yes", true),
+			marked("start │ 512 (sector 1)", '~', "start │ 1024 (sector 2)"),
+		}},
+		{[2]StatSide{boot, plain}, []string{
+			pair(" part │ Linux (83)", " part │ Linux (83)"),
+			alone(" boot │ yes", false),
+			marked("start │ 1024 (sector 2)", '~', "start │ 512 (sector 1)"),
+		}},
+	} {
+		rows := panelRowsText(drawPanelsOn(14, 11, tc.sides))
+		i := slices.Index(rows, tc.want[0])
+		if i < 0 || len(rows) < i+3 || !slices.Equal(rows[i:i+3], tc.want) {
+			t.Errorf("got:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(tc.want, "\n"))
+		}
 	}
 }

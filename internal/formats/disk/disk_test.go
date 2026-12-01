@@ -6,6 +6,7 @@ package disk
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 
 	"pxy.se/go/binate/internal/disktest"
 	"pxy.se/go/binate/internal/formats/archive"
+	"pxy.se/go/binate/internal/stat"
 )
 
 func tryRead(t *testing.T, r io.Reader) (*archive.Root, error) {
@@ -131,6 +133,37 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// checkDetails checks the note and details of the entry at rel of root.
+func checkDetails(t *testing.T, root *archive.Root, rel, note string, details []stat.Detail) {
+	t.Helper()
+	e, err := root.Entry(rel, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := root.Stat(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Note != note || st.Note != note || !slices.Equal(st.Details, details) || !st.Bare {
+		t.Errorf("%s: note %q, %q, details %q, want %q, %q", rel, e.Note, st.Note, st.Details, note, details)
+	}
+}
+
+// TestDetails notes an MBR partition's type and gives its details, its
+// boot flag where set.
+func TestDetails(t *testing.T) {
+	data := disktest.MBR("first", "second")
+	data[0x1be] = 0x80
+	data[0x1be+16+4] = 0x9c
+	root := read(t, bytes.NewReader(data))
+	checkDetails(t, root, "p1", "Linux (83)", []stat.Detail{
+		{Label: "part", Value: "Linux (83)"}, {Label: "boot", Value: "yes"}, {Label: "start", Value: "512 (sector 1)"},
+	})
+	checkDetails(t, root, "p2", "type 9c", []stat.Detail{
+		{Label: "part", Value: "type 9c"}, {Label: "start", Value: "1024 (sector 2)"},
+	})
+}
+
 // TestLogical reads the logical partitions of an MBR disk, numbered from
 // 5, leaving out the extended partition that holds them.
 func TestLogical(t *testing.T) {
@@ -192,7 +225,8 @@ func TestGPT(t *testing.T) {
 				args = append(args, "--sector-size", ss)
 			}
 			cmd := exec.Command("sfdisk", append(args, path)...)
-			cmd.Stdin = strings.NewReader("label: gpt\nstart=1MiB, size=1MiB, name=a\nstart=4MiB, size=2MiB, name=b\n")
+			cmd.Stdin = strings.NewReader("label: gpt\nstart=1MiB, size=1MiB, name=a\n" +
+				"start=4MiB, size=2MiB, name=b, type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, attrs=GUID:60, uuid=9EDCAA5C-0445-DE3B-3917-79B048E5CF0E\n")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("sfdisk: %v\n%s", err, out)
 			}
@@ -205,10 +239,19 @@ func TestGPT(t *testing.T) {
 			if !Detect(bytes.NewReader(data)) {
 				t.Error("not detected")
 			}
-			got := tree(t, read(t, bytes.NewReader(data)))
+			root := read(t, bytes.NewReader(data))
+			got := tree(t, root)
 			if want := []string{"p1 - first", "p2 - second"}; !slices.Equal(got, want) {
 				t.Errorf("got %q, want %q", got, want)
 			}
+			sector := map[string]int64{"512": 8192, "4096": 1024}[ss]
+			checkDetails(t, root, "p2", "Linux root (x86-64)", []stat.Detail{
+				{Label: "part", Value: "Linux root (x86-64)"},
+				{Label: "name", Value: "b"},
+				{Label: "uuid", Value: "9EDCAA5C-0445-DE3B-3917-79B048E5CF0E"},
+				{Label: "start", Value: fmt.Sprintf("4194304 (sector %d)", sector)},
+				{Label: "attrs", Value: "read-only"},
+			})
 		})
 	}
 }

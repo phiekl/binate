@@ -454,12 +454,17 @@ func (v *TreeView) drawSide(s *term.Screen, x, w, y int, m *tree.Model, row tree
 		name = append(name, display.Glyph{R: '/', W: 1})
 	}
 	var tail []display.Glyph
-	switch sd.Kind {
-	case scan.Symlink:
+	tailStyle := plain
+	switch {
+	case sd.Kind == scan.Symlink:
 		tail = append(display.Plain(" -> "), display.Name(sd.Target)...)
-	case scan.Submodule:
+	case sd.Kind == scan.Submodule:
 		// The commit, abbreviated: the panel has it whole.
 		tail = append(display.Plain(" @ "), submoduleCommit(sd.Target, 12)...)
+	case sd.Note != "":
+		// What the entry is, as a partition's type, dimmed as it isn't
+		// compared.
+		tail, tailStyle = append(display.Plain("  "), display.Name(sd.Note)...), v.Styles.Border.On(bg)
 	}
 
 	textW := w
@@ -485,7 +490,7 @@ func (v *TreeView) drawSide(s *term.Screen, x, w, y int, m *tree.Model, row tree
 		nameEsc = reverseEscape(v.Styles.Escape).On(bg)
 	}
 	used += s.Text(x+used, y, nameRoom, ShortenEnd(name, nameRoom), nameStyle, nameEsc)
-	s.Text(x+used, y, textW-used, tail, plain, esc)
+	s.Text(x+used, y, textW-used, tail, tailStyle, esc)
 }
 
 // sideErrors describes what could not be read of n, or is "".

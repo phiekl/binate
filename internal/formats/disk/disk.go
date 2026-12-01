@@ -4,7 +4,8 @@
 
 // Package disk reads the partitions of a disk image, of a GPT or an MBR,
 // as a side of the comparison: each a file named by its number as Linux
-// numbers it, as "p1". The partitions of an image in a file are read
+// numbers it, as "p1", its type noted after its name, and what the table
+// records of it in its details. The partitions of an image in a file are read
 // where they are, and changes to it after it is read are seen, while
 // those of a pipe are read from its copy.
 package disk
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -53,8 +55,11 @@ func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archiv
 		}
 		rel := fmt.Sprintf("p%d", part.Number)
 		p.Begin(root.Path(rel))
-		// The table records no mode, owner or times.
-		e := &archive.Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: part.Size, Implied: true}}
+		// The table has no mode, owner, links or times.
+		e := &archive.Entry{Stat: stat.Stat{
+			Mode: unix.S_IFREG | 0o644, Size: part.Size, Implied: true, Bare: true,
+			Note: part.TypeString(), Details: details(&part, table.SectorSize),
+		}}
 		if err := root.Refer(e, part.Start); err != nil {
 			return nil, fmt.Errorf("%s: %w", rel, err)
 		}
@@ -71,6 +76,26 @@ func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archiv
 		return nil, err
 	}
 	return root, nil
+}
+
+// details returns what the table records of p, of sectors of ss bytes,
+// for the panel: its type, a GPT partition's name, GUID and attributes,
+// an MBR partition's boot flag, and its start.
+func details(p *diskpart.Partition, ss int) []stat.Detail {
+	d := []stat.Detail{{Label: "part", Value: p.TypeString()}}
+	if p.TypeGUID != (diskpart.GUID{}) {
+		if p.Name != "" {
+			d = append(d, stat.Detail{Label: "name", Value: p.Name})
+		}
+		d = append(d, stat.Detail{Label: "uuid", Value: p.GUID.String()})
+	} else if p.Bootable {
+		d = append(d, stat.Detail{Label: "boot", Value: "yes"})
+	}
+	d = append(d, stat.Detail{Label: "start", Value: fmt.Sprintf("%d (sector %d)", p.Start, p.Start/int64(ss))})
+	if attrs := p.AttributeNames(); len(attrs) > 0 {
+		d = append(d, stat.Detail{Label: "attrs", Value: strings.Join(attrs, ", ")})
+	}
+	return d
 }
 
 // capitalize returns s with its first letter in upper case.

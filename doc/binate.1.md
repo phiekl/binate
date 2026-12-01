@@ -39,14 +39,14 @@ tree, or one of the following.
 - **uki:**_file_ selects a unified kernel image, by its stub and sections, with
   its initrds left packed, which **o** opens.
 - **erofs:**_file_ selects an EROFS image, as Linux mounts it.
-- **disk:**_file_ selects a disk image, of a GPT or an MBR, by its partitions,
-  which **o** opens.
+- **disk:**_file_ lists the partitions of a disk image with a GPT or MBR.
+  Press **o** on a partition to open the archive or EROFS image it contains.
 
 Each archive format accepts a file or a pipe, as in **tar:<(ssh host tar -C /etc
 -c .)**. A colon and a path after an archive compare a directory or an archive
 in it instead, as in **tar:app-1.0.tar:app-1.0**. Use **imaginate old.tar.gz
-new.zip** to compare cpio, disk, erofs, tar, uki and zip archives without
-prefixes.
+new.zip** to compare archives and images without prefixes. It detects cpio,
+disk, erofs, tar, uki and zip inputs.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **diff**(1) to
 compare individual files.
 

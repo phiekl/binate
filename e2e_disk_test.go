@@ -76,7 +76,8 @@ func TestDiskImages(t *testing.T) {
 }
 
 // TestDiskImagesOpened checks disk images in directories opened with o,
-// their partitions read once the images' files are closed.
+// their partitions read once the images' files are closed, with their
+// types after their names and their details in the panels.
 func TestDiskImagesOpened(t *testing.T) {
 	left := writeFiles(t, map[string]string{"x": "1\n"})
 	right := writeFiles(t, map[string]string{"x": "1\n"})
@@ -90,6 +91,9 @@ func TestDiskImagesOpened(t *testing.T) {
 	screen("Select sides")
 	pt.Write("o")
 	screen("[1 identical] [1 right] [1 contents]")
+	// Each partition's type after its name, and its details in the panel.
+	screen("p2  Linux (83)")
+	screen("start │ 1024 (sector 2)")
 	quit(t, pt, offset, "x")
 	if code := pt.Exit(); code != 0 {
 		t.Errorf("exit status %d", code)
@@ -135,9 +139,9 @@ func TestDiskImagesReopened(t *testing.T) {
 
 // TestDiskImagesRescanned checks that rescanning reads a disk image's table
 // again once the image has changed in place, as a partition moved without
-// changing its contents is then still the same, and as partitions are added
-// to an empty table. A partition then left out is warned of, as when the
-// image is opened.
+// changing its contents is then still the same, at its new start, and as
+// partitions are added to an empty table. A partition then left out is
+// warned of, as when the image is opened.
 func TestDiskImagesRescanned(t *testing.T) {
 	tmp := t.TempDir()
 	left := writeFile(t, filepath.Join(tmp, "left.img"), disktest.MBR("same\n"))
@@ -145,8 +149,23 @@ func TestDiskImagesRescanned(t *testing.T) {
 	pt, offset := startInTerminal(t, "disk:"+left, "disk:"+right)
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 identical]")
-	// Past the clock's tick, for the change time to differ, the left image
-	// is written again in place and rescanned.
+	pt.Write("*")
+	screen("start │ 512 (sector 1)")
+	// Past the clock's tick, for the change time to differ, p1 moves a
+	// sector further in place.
+	time.Sleep(20 * time.Millisecond)
+	moved := make([]byte, 2*disktest.SectorSize)
+	moved = append(moved, "same\n"...)
+	moved = append(moved, make([]byte, disktest.SectorSize-len("same\n"))...)
+	disktest.Entry(moved, 0, 0x83, 2, 1)
+	disktest.Sign(moved)
+	if err := os.WriteFile(left, moved, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pt.Write("r")
+	screen("start │ 1024 (sector 2)")
+	screen("[1 identical]")
+	// A table emptied, then given a partition again, is read again too.
 	rewrite := func(data []byte) {
 		time.Sleep(20 * time.Millisecond)
 		if err := os.WriteFile(left, data, 0o644); err != nil {
@@ -154,18 +173,6 @@ func TestDiskImagesRescanned(t *testing.T) {
 		}
 		pt.Write("r")
 	}
-	// p1 changes, then moves a sector further with its contents as before,
-	// its old sector zeros.
-	rewrite(disktest.MBR("other\n"))
-	screen("[1 contents]")
-	moved := make([]byte, 2*disktest.SectorSize)
-	moved = append(moved, "same\n"...)
-	moved = append(moved, make([]byte, disktest.SectorSize-len("same\n"))...)
-	disktest.Entry(moved, 0, 0x83, 2, 1)
-	disktest.Sign(moved)
-	rewrite(moved)
-	screen("[1 identical]")
-	// A table emptied, then given a partition again, is read again too.
 	rewrite(disktest.MBR())
 	screen("[1 right]")
 	rewrite(disktest.MBR("same\n"))

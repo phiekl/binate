@@ -102,13 +102,15 @@ cpio archives and the compression formats Linux supports for initrds. Use
 compare a unified kernel image by its stub and sections, with initrds left
 packed for `o` to open. Use `erofs:system.img` to compare an EROFS image as
 Linux mounts it, compressed or not. Use `disk:disk.img` to compare the
-partitions of a disk image, of a GPT or an MBR, for `o` to open. Use a pipe or
-process substitution to compare a tree from another host or a container without
-first saving the archive to a file.
+partitions of a disk image with a GPT or MBR. The tree shows each partition's
+type. Press `o` on a partition to open the archive or EROFS image it contains.
+Use a pipe or process substitution to compare a tree from another host or a
+container without first saving the archive to a file.
 
 binate keeps the archived file contents in an unnamed temporary file in
 `TMPDIR` (default `/tmp`) and uses the metadata the archive records. Run binate
-as `imaginate` to detect archive formats automatically and omit the prefixes.
+as `imaginate` to detect archive and image formats automatically and omit the
+prefixes.
 
 Append `:path` to an archive argument to compare a directory inside it, as in
 `tar:app-1.0.tar.gz:app-1.0`. The path can also name a nested archive.
@@ -228,8 +230,7 @@ Compare two EROFS images, as of two releases of a system:
 $ binate erofs:system-1.0.erofs erofs:system-1.1.erofs
 ```
 
-Compare the EROFS root file systems in the second partitions of two disk
-images:
+Compare the EROFS root file systems in partition `p2` of two disk images:
 
 ```
 $ binate disk:disk-1.0.img:p2 disk:disk-1.1.img:p2
@@ -275,7 +276,8 @@ The build targets x86-64-v3 CPUs (roughly 2013 and later) by default.
 x86-64 or arm64, and a 32-bit build stops with an error saying so. Install
 `agitate` and `imaginate` as symlinks to `binate`, as in the build directory.
 Use `agitate` to compare git revisions without `-g` and `imaginate` to compare
-archives without `cpio:`, `disk:`, `erofs:`, `tar:`, `uki:` or `zip:`.
+archives and images without `cpio:`, `disk:`, `erofs:`, `tar:`, `uki:` or
+`zip:`.
 
 `make man` builds binate(1) from [doc/binate.1.md](doc/binate.1.md) and
 binate-manual(7) from [doc/manual.md](doc/manual.md). It links the corresponding

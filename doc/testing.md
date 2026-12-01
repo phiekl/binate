@@ -204,17 +204,16 @@ waits for it.
   a compressed one with a directory and with the uncompressed one, as
   `imaginate` tells them, in a tar archive after a colon, and read from
   `/dev/fd/3`. They need `mkfs.erofs` and are skipped without it.
-- **Disk images:** The tests compare MBR disk images with each other, as
-  `imaginate` tells them too, with a directory, and read one from
-  `/dev/fd/3`. An EROFS image in a partition, given after the image and a
-  colon, compares with the tree it was made of where `mkfs.erofs` is
-  installed. Images in two directories, opened with `o`, compare by their
-  partitions, read after the images' files are closed. A tar archive in a
-  partition, opened again once its image has changed in place, is read again
-  rather than shown as it was. A rescan reads an image's table again once it
-  has changed in place, a partition moved with the same contents then still
-  the same, and an emptied table given a partition again. A partition then
-  beyond the image's end is warned of, as on opening it.
+- **Disk images:** Tests compare MBR images with each other and with a
+  directory. They also cover detection by `imaginate` and reading an image
+  from `/dev/fd/3`. With `mkfs.erofs` installed, a test selects a partition
+  with a colon suffix and compares its EROFS image with the source tree.
+  Opening disk images from the tree with `o` shows partition types and panel
+  details. The partitions remain readable after the original image descriptors
+  close. Reopening a tar archive in a partition reads it again after an
+  in-place change to the disk image. Rescan tests cover a partition that moved
+  with its contents intact, a new partition in a previously empty table, and
+  a warning when a partition starts beyond the end of the image.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -387,23 +386,20 @@ waits for it.
   intact. A
   directory of a root, as one opened, has the entries below it, with their
   paths in the archive.
-  An entry referring to the archive reads its contents from a file in place,
-  through a descriptor of its own once the file given is closed, and sees
-  changes to the file. Roots of the same file share that descriptor, which
-  stays open until the last is closed. A source reading a file, as one
-  opened in the tree, is read the same way. It reads from a file of another
-  archive too, from what a source read until it is stopped reads, once it
-  is stopped, and from a
-  pipe's copy, which `Finish` then keeps while freeing the scratch space
-  after it. A file read in place gives the status of the file on disk it is
-  read from as its `Sys`, through an archive read in place from it too, and
-  that status changes as the file does. A stored file gives none. A range
-  beyond the archive is refused. A root referring to a file in place, or
-  made one read in place with nothing referring to it, is read again on
-  reloading once the file has changed, from the descriptor it holds, and a
-  directory of it as a root of its own, opposite git too, is that of the
-  root read again. One unchanged, copied from a pipe or not
-  made to be read again isn't, and an error reading it again is returned.
+  An entry that refers to a range of its archive can read from the backing
+  file after the original descriptor closes, and it sees in-place changes.
+  Roots that refer to the same file share a descriptor until the last root
+  closes. Tests also cover reading through a file section, from an enclosing
+  archive, after cancellation of the original read, and from a pipe's copy.
+  `Finish` keeps the pipe's copy and frees later scratch space. An entry
+  read in place exposes the live backing file's status via `Sys`, including
+  through nested archives. Stored entries have no backing file status. The
+  tests also cover rejection of ranges outside the archive.
+  Reloading a root backed by a changed file reads it again through its held
+  descriptor, even if the root has no entries. An opened directory uses the
+  reloaded archive tree, including in a comparison with git. Reloading skips
+  unchanged roots, pipe inputs and roots without a reread function. Reread
+  errors are returned.
   Scratch space, as compressed parts are decompressed to, follows the copy
   and the scratch space before it, reads back what was written, and is freed
   with the copy, while files stored after it are kept. Scratch space written
@@ -470,17 +466,17 @@ waits for it.
   Fuzzing checks that inputs are detected and read or rejected without a
   panic, and walks each tree that reads. The tests need `mkfs.erofs` and are
   skipped without it.
-- **formats/disk:** An MBR disk's partitions read as files named by their
-  numbers, recording no modes, from a file, a file of another archive and a
-  pipe, and a file's partitions show changes made after reading. Logical
-  partitions are numbered from 5 and the extended partition is left out. A
-  partition cut short by the end of the image is truncated and one beyond it
-  is left out, each with a warning. GPT disks of 512 and 4096 byte sectors
-  that `sfdisk` makes are read, skipped without it, and the 4096 byte one
-  without its `--sector-size`. One whose primary header is corrupt is
-  detected and read from its backup with a warning. An empty image and one
-  without a table fail, and detection tells neither, nor an MBR without
-  partitions. A fuzz target reads arbitrary input.
+- **formats/disk:** Tests read MBR images from files, archives and pipes.
+  Partitions appear as numbered files without mode metadata. Partitions read
+  directly from a file reflect later changes to that file. Tests cover logical
+  partitions numbered from 5, omission of the extended partition, and warnings
+  for truncated or omitted partitions. They also cover named and numeric MBR
+  types, boot flags, and GPT types, names, GUIDs, starts and attributes. GPT
+  fixtures require `sfdisk`, and the 4096-byte sector fixture requires its
+  `--sector-size` option. A corrupt primary GPT is detected and read from the
+  backup with a warning. Reading rejects empty images and images without a
+  table. Detection also skips an MBR with no partitions. A fuzz target reads
+  arbitrary input.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field
@@ -656,6 +652,13 @@ waits for it.
   show a difference. Tests cover the archive timestamp precision rules,
   exact comparisons between archives and the absence of mode, owner and
   mtime for implicit directories. The panels stay aligned across error rows.
+  The panels escape format-specific details, list them after the entry's size
+  and align them by label. The tests cover unequal values that display alike
+  and a missing field, such as a boot flag, marked against a blank row. An
+  entry with no format-specific details has no marks for those fields. A bare
+  entry, such as a partition, omits mode, owner, links and times. The tree
+  shows an entry's note, such as its partition type, dimmed and escaped after
+  its name. Narrow rows shorten the note first.
   Help is drawn like the loading box, its keys in columns with the vim-like
   key first and rules between
   the columns, its sections with their titles between lines joining the rules,
