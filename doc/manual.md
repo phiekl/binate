@@ -34,6 +34,7 @@ anything. The man page,
 - [Cpio archives and initrds](#cpio-archives-and-initrds)
 - [Unified kernel images](#unified-kernel-images)
 - [EROFS images](#erofs-images)
+- [Disk images](#disk-images)
 - [Imaginate](#imaginate)
 - [Comparing](#comparing)
 - [Tree view](#tree-view)
@@ -60,8 +61,8 @@ or **git diff** to compare individual files.
 appears as added or removed. Any path to the null device works, including a
 symlink. Only one side can be the null device.
 
-Use **cpio:**, **erofs:**, **tar:**, **uki:** or **zip:** to identify a file,
-FIFO or process substitution such as **<(**_command_**)** as an archive.
+Use **cpio:**, **disk:**, **erofs:**, **tar:**, **uki:** or **zip:** to identify
+a file, FIFO or process substitution such as **<(**_command_**)** as an archive.
 [Imaginate](#imaginate) also accepts these inputs without a prefix. Other
 devices and sockets are refused without opening them.
 
@@ -95,19 +96,21 @@ Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
 **-** and **.**, as a URL's scheme is. The backends are **git**, **cpio**,
-**erofs**, **tar**, **uki** and **zip**, and any other name is an error.
+**disk**, **erofs**, **tar**, **uki** and **zip**, and any other name is an
+error.
 **imaginate** treats **app-1.0.tar:app-1.0** as a path inside **app-1.0.tar**
 when that archive exists and the full argument doesn't name an existing path.
 For a literal path with a colon, use a leading **./**, as in **./notes:old**. A
 revision of the current repository, as **HEAD:src**, takes **-g**. With
 **git:**, the rest names a repository's directory and, after an **@**, a
 revision, its work tree or its index (see [Other
-repositories](#other-repositories)). With **cpio:**, **erofs:**, **tar:**,
-**uki:** or **zip:**, it names a file or pipe holding an archive of that format
-(see [Tar archives](#tar-archives), [Zip archives](#zip-archives), [Cpio
-archives and initrds](#cpio-archives-and-initrds), [Unified kernel
-images](#unified-kernel-images) and [EROFS images](#erofs-images)). Either side
-can use any of these prefixes, a directory path or **/dev/null**.
+repositories](#other-repositories)). With **cpio:**, **disk:**, **erofs:**,
+**tar:**, **uki:** or **zip:**, it names a file or pipe holding an archive of
+that format (see [Tar archives](#tar-archives), [Zip archives](#zip-archives),
+[Cpio archives and initrds](#cpio-archives-and-initrds), [Unified kernel
+images](#unified-kernel-images), [EROFS images](#erofs-images) and [Disk
+images](#disk-images)). Either side can use any of these prefixes, a directory
+path or **/dev/null**.
 
 ## Options
 
@@ -576,7 +579,9 @@ A read error opens a box titled **Unable to read the left side** or **Unable
 to read the right side**. Pressing any key closes the box, prints the error
 and exits with status 2. On a terminal too small for the box, **binate**
 prints the error and exits immediately. Once an archive has loaded, **r**
-rescans the loaded tree. Changes to the archive file require a new session.
+rescans the loaded tree. Changes to the archive file require a new session,
+but for a disk image's partitions, whose table a rescan reads again (see
+[Disk images](#disk-images)).
 
 ### Tar entries and metadata
 
@@ -819,10 +824,48 @@ Extended attributes aren't shown. With **-g**, an argument beginning
 **binate** reads EROFS images with **pxy.se/go/erofs**. A pipe is copied to
 the unnamed temporary file in **TMPDIR** first, as for a zip archive.
 
+## Disk images
+
+Use **disk:**_file_, as in **disk:disk.img**, to compare the partitions of a
+disk image from a file or a pipe. The same input combinations are available as
+for [tar archives](#tar-archives). **binate** reads a GPT, and an MBR with its
+logical partitions, as Linux reads them. Where the primary GPT is corrupt,
+**binate** reads the backup at the end of the image, as fdisk does, while Linux
+reads it then only when booted with its **gpt** option, and otherwise only
+checks it against a valid primary. A GPT's sector size, 512 to 4096 bytes, is
+told by where its header is. An MBR is read in sectors of 512 bytes. An error
+reading a logical partition's table fails the image, where Linux keeps the
+logical partitions before it.
+
+Each partition is a file named by the number Linux gives it, as **p1**, or
+**p5** for the first logical partition. An extended partition, which holds the
+logical ones, isn't shown, whatever its size. Partitions differ as a whole.
+Press **o** on one to open the archive or EROFS image in it, or give it after
+the image and a colon, as **disk:disk.img:p2** (see [Opening](#opening) and
+[Inputs](#inputs)). An MBR partition that extends beyond the end of the image is
+truncated, and one that starts beyond it is left out, as Linux adds them. A GPT
+partition that ends beyond it is left out, as Linux takes its entry to be
+invalid. Either way a warning says so.
+
+The table records no mode, owner or times of its partitions. Their files have
+mode 0644, and the panels show **—** for those, which aren't compared. With
+**-g**, an argument beginning **disk:** is a git revision expression.
+
+**binate** reads partition tables with **pxy.se/go/diskpart**. Partitions are
+not copied to the temporary file, as an image may be large. Those of an image in
+a file are read from the file, and changes to it during the session show in
+them. Those of an image in another archive are read from where that archive
+stores it. A pipe is copied to the unnamed temporary file in **TMPDIR** first,
+as for a zip archive, and its partitions are read from that copy. Once an image
+file has changed, **r** reads its table again, as a partition may have moved,
+and warns again of partitions left out. An image replaced by another file, as
+by renaming one over it, is still read as it was until opened again. An image
+opened in another's partition is read again from where that partition was.
+
 ## Imaginate
 
-The **imaginate** symlink accepts cpio, erofs, tar, uki and zip archives as bare
-files or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
+The **imaginate** symlink accepts cpio, disk, erofs, tar, uki and zip archives
+as bare files or pipes, as in **imaginate old.tar.gz new.zip** or **imaginate
 /boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or tar header
 after decompressing the start if necessary, using up to 16 MiB of input. A cpio
 header may follow zeros, as Linux skips them, and must be a whole header of the
@@ -832,7 +875,9 @@ block, 1024 bytes in, and a block size Linux takes. It detects zip from an
 opening entry, a single-part split marker or the end record of an empty zip or
 zip64 archive. It detects a UKI from its PE headers in the first MiB, of a
 **.linux** section or the stub of an addon. UKI detection ignores the COFF
-symbol table.
+symbol table. It detects a disk image by a protective MBR, as of a GPT whose
+primary header is corrupt too, or by an MBR with valid boot flags and a
+partition. A disk image without partitions takes **disk:**.
 
 For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
@@ -846,8 +891,9 @@ runs on the loading screen so both sides can read concurrently. The header
 uses a generic archive label until the pipe's format is known. Errors while
 detecting a pipe appear in the same popup as archive read errors.
 
-Directories, **/dev/null** and explicit **cpio:**, **erofs:**, **tar:**,
-**uki:**, **zip:** and **git:** inputs work as they do with **binate**.
+Directories, **/dev/null** and explicit **cpio:**, **disk:**, **erofs:**,
+**tar:**, **uki:**, **zip:** and **git:** inputs work as they do with
+**binate**.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **agitate** or
 **binate -g** for those options.
 
@@ -1349,17 +1395,21 @@ the right side** says why, as for a file that is no archive of those formats,
 and closing it goes back to the tree.
 
 The files of an archive opened are copied into its side's temporary file, after
-those already there, and stay there until **binate** exits. Opening the archive
+those already there, and stay there until **binate** exits. A disk image's
+partitions aren't copied (see [Disk images](#disk-images)). Opening the archive
 again, on either side, shows it at once, without reading it again, unless its
 file has changed since, by its size, its modification time or, in a git revision
 or the index, its blob. A file on disk is also told by its inode and change
 time, as a file copied over it with **cp -p** may keep its size and modification
-time. An archive inside another is read again once the other is, as it may have
-changed and kept all three. A read that fails, or is stopped, frees the space it
-took. Each side, **/dev/null** too, as a commit's trees may put a revision in
-its place, creates its temporary file at the start, before Landlock applies, as
-the restricted process can't create one later. If that fails, opening an archive
-on that side says why, while the rest of **binate** works as before.
+time. A file read in place from a disk image's file, as an archive in a
+partition, is told by the image's device, inode and change time too, as the
+image may change under it. An archive inside another is read again once the
+other is, as it may have changed and kept all three. A read that fails, or is
+stopped, frees the space it took. Each side, **/dev/null** too, as a commit's
+trees may put a revision in its place, creates its temporary file at the start,
+before Landlock applies, as the restricted process can't create one later. If
+that fails, opening an archive on that side says why, while the rest of
+**binate** works as before.
 
 The comparison opened compares what the tree did, as chosen with **c**, and also
 what the tree was asked to compare but its sides didn't record, as owners and

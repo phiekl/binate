@@ -4,7 +4,8 @@
 
 // Package archive holds the entries of an archive, as a tar or zip file,
 // placed as extracting it would place them, as a side of the comparison,
-// their files' contents in a temporary file.
+// their files' contents in a temporary file, or read from the archive
+// where they are (see Root.Refer).
 package archive
 
 import (
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -90,6 +92,23 @@ type Root struct {
 	gitModes bool
 	// stopper is the source given to ReaderAt, if a Stopper.
 	stopper Stopper
+	// src is the archive as given to ReaderAt where it is read in place,
+	// a file or a file of another archive, and size its size. own is the
+	// file's descriptor duplicated for entries referring to it, kept
+	// open once the file given is closed, and shared with other roots of
+	// the same file (see Refer). kept is set where
+	// the archive was copied to the blob instead, and an entry refers to
+	// the copy, which then stays.
+	src  io.ReaderAt
+	size int64
+	own  *os.File
+	kept bool
+	// inPlace is set where an entry refers to the archive in place, and
+	// status is the status of the file on disk it is in as it was read,
+	// which tells whether Reload reads it again with reread.
+	inPlace bool
+	status  any
+	reread  func(src io.Reader) (*Root, error)
 	// warnings are of what reading left out (see Warn).
 	warnings []string
 	// keepDirs is set where a directory stays, empty too, in place of an
@@ -158,9 +177,11 @@ func (r *Root) ReaderAt(src io.Reader, p *Progress) (io.ReaderAt, int64, error) 
 	switch f := src.(type) {
 	case *os.File:
 		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+			r.src, r.size, r.status = f, info.Size(), info.Sys()
 			return p.CountAt(f), info.Size(), nil
 		}
 	case SizedReaderAt:
+		r.src, r.size, r.status = f, f.Size(), backingStatus(f)
 		return p.CountAt(f), f.Size(), nil
 	}
 	if r.buf == nil {
@@ -179,7 +200,7 @@ func (r *Root) ReaderAt(src io.Reader, p *Progress) (io.ReaderAt, int64, error) 
 	case err != nil:
 		return nil, 0, err
 	}
-	r.off, r.copied = r.base+n, n
+	r.off, r.copied, r.size = r.base+n, n, n
 	var ra io.ReaderAt = io.NewSectionReader(r.blob, r.base, n)
 	if r.stopper != nil {
 		ra = &stoppedAt{r: ra, s: r.stopper}
@@ -291,8 +312,10 @@ type Entry struct {
 	children  map[string]struct{}
 	names     []string
 	extracted int
-	// off is where a regular file's contents start in the blob.
+	// off is where a regular file's contents start in the blob, or in
+	// src if set, the archive it refers to (see Refer).
 	off int64
+	src io.ReaderAt
 	// links, shared by an entry and its hard links, counts their names in
 	// the archive, or is nil for an entry with none. link is set for a
 	// hard link not yet put, which counts once it is, and placed for an
@@ -441,9 +464,257 @@ func (c *counter) Read(b []byte) (int, error) {
 }
 
 // Close closes the blob, which frees it, with the space of every root
-// read into it.
+// read into it, and the archive's file if entries refer to it.
 func (r *Root) Close() error {
+	if r.own != nil {
+		release(r.own)
+		r.own = nil
+	}
 	return r.blob.Close()
+}
+
+// Refer makes e, a regular file of e.Stat.Size bytes, read its contents
+// from the archive given to ReaderAt, at off, rather than from a copy
+// stored in the blob, which would take as much space again: from the
+// archive where ReaderAt reads it in place, or else from its copy in the
+// blob, which then stays after Finish. A file archive, or a source
+// reading one (see Filed), is read from a descriptor of its own, shared
+// with other roots of the same file, which stays open with the root, and a
+// source read until it is stopped, from what it reads (see Unstopped).
+// Changes to that file after it is read are seen in e, unlike in files
+// stored.
+func (r *Root) Refer(e *Entry, off int64) error {
+	size := e.Stat.Size
+	if off < 0 || size < 0 || off > r.size-size {
+		return fmt.Errorf("%d bytes at %d, beyond the archive's end", size, off)
+	}
+	src, err := r.readInPlace()
+	if err != nil {
+		return err
+	}
+	if src == nil {
+		e.off, e.src = r.base+off, nil
+		r.kept = true
+		return nil
+	}
+	e.off, e.src = off, src
+	return nil
+}
+
+// InPlace makes the root one read in place, as Refer does, where none of
+// its entries refers to the archive, as a disk image with no partitions,
+// for Reload to read it again once it has changed.
+func (r *Root) InPlace() error {
+	_, err := r.readInPlace()
+	return err
+}
+
+// readInPlace returns what entries referring to the archive read from in
+// place, as Refer describes, and marks the root as read in place, or nil
+// if the archive was copied to the blob.
+func (r *Root) readInPlace() (io.ReaderAt, error) {
+	file, _ := r.src.(*os.File)
+	if filed, ok := r.src.(Filed); ok {
+		file = filed.File()
+	}
+	src := r.src
+	if u, ok := src.(Unstopped); ok {
+		src = u.Unstopped()
+	}
+	switch {
+	case src == nil:
+		return nil, nil
+	case file != nil:
+		if r.own == nil {
+			own, err := hold(file)
+			if err != nil {
+				return nil, err
+			}
+			r.own = own
+		}
+		src = r.own
+	}
+	r.inPlace = true
+	return src, nil
+}
+
+// Rereadable makes Reload read the root again with read, from its
+// archive as it is then, as the format read it, where entries refer to
+// it in place and the file on disk it is in has changed since.
+func (r *Root) Rereadable(read func(src io.Reader) (*Root, error)) {
+	r.reread = read
+}
+
+// Reload returns the root read again where Rereadable allows it, for
+// source.Reloadable, as a disk image's partitions may have moved since, or
+// else r. The directory a root of Sub is, opposite git too, is that of
+// the root read again.
+func (r *Root) Reload() (source.Root, error) {
+	if r.reread == nil || !r.inPlace || r.status == nil {
+		return r, nil
+	}
+	var base io.ReaderAt
+	var size int64
+	if r.own != nil {
+		info, err := r.own.Stat()
+		if err != nil {
+			return nil, err
+		}
+		base, size = r.own, info.Size()
+	} else {
+		src := r.src
+		if u, ok := src.(Unstopped); ok {
+			src = u.Unstopped()
+		}
+		sized, ok := src.(SizedReaderAt)
+		if !ok {
+			return r, nil
+		}
+		base, size = sized, sized.Size()
+	}
+	if !changed(r.status, backingStatus(base)) {
+		return r, nil
+	}
+	src := &rereadSource{SectionReader: io.NewSectionReader(base, 0, size)}
+	src.file, _ = base.(*os.File)
+	src.backed, _ = base.(Backed)
+	root, err := r.reread(src)
+	if err != nil {
+		return nil, err
+	}
+	root.reread = r.reread
+	if r.prefix != "" {
+		sub, err := root.Sub(r.prefix)
+		if err != nil {
+			return nil, err
+		}
+		root = sub.(*Root)
+	}
+	root.gitModes = r.gitModes
+	return root, nil
+}
+
+// rereadSource is an archive read again by Reload, in a section of the
+// file it was read from, file, or of what else it was read from in place,
+// which is backed by a file on disk.
+type rereadSource struct {
+	*io.SectionReader
+	file   *os.File
+	backed Backed
+}
+
+// File returns the file the archive is read from, if any, for Filed.
+func (s *rereadSource) File() *os.File {
+	return s.file
+}
+
+// Sys returns the status of the file on disk the archive is in, for
+// Backed.
+func (s *rereadSource) Sys() any {
+	if s.backed == nil {
+		return nil
+	}
+	return s.backed.Sys()
+}
+
+// backingStatus returns the status of the file on disk src reads in place,
+// as fs.FileInfo.Sys gives it, or nil if none.
+func backingStatus(src any) any {
+	if filed, ok := src.(Filed); ok {
+		if f := filed.File(); f != nil {
+			src = f
+		}
+	}
+	switch s := src.(type) {
+	case *os.File:
+		info, err := s.Stat()
+		if err != nil {
+			return nil
+		}
+		return info.Sys()
+	case Unstopped:
+		return backingStatus(s.Unstopped())
+	case Backed:
+		return s.Sys()
+	}
+	return nil
+}
+
+// changed reports whether the file on disk of status was, and now has,
+// changed: another file, or of another size, modification or change
+// time. One whose status can't be told now hasn't.
+func changed(was, now any) bool {
+	a, ok := was.(*syscall.Stat_t)
+	b, ok2 := now.(*syscall.Stat_t)
+	if !ok || !ok2 {
+		return false
+	}
+	return a.Dev != b.Dev || a.Ino != b.Ino || a.Size != b.Size || a.Mtim != b.Mtim || a.Ctim != b.Ctim
+}
+
+// held are the descriptors duplicated of files archives are read from in
+// place, one of each file, of its device and inode, shared by the roots
+// read of it, as each version of an image opened again once changed, and
+// how many hold each.
+var held = struct {
+	sync.Mutex
+	files map[[2]uint64]*os.File
+	count map[*os.File]int
+}{files: map[[2]uint64]*os.File{}, count: map[*os.File]int{}}
+
+// hold returns the descriptor of file held (see held), duplicated if none
+// is yet.
+func hold(file *os.File) (*os.File, error) {
+	var st unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &st); err != nil {
+		return nil, &os.PathError{Op: "stat", Path: file.Name(), Err: err}
+	}
+	id := [2]uint64{uint64(st.Dev), st.Ino} // Dev is uint32 on mips64
+	held.Lock()
+	defer held.Unlock()
+	own := held.files[id]
+	if own == nil {
+		fd, err := unix.FcntlInt(file.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		if err != nil {
+			return nil, &os.PathError{Op: "duplicate", Path: file.Name(), Err: err}
+		}
+		own = os.NewFile(uintptr(fd), file.Name())
+		held.files[id] = own
+	}
+	held.count[own]++
+	return own, nil
+}
+
+// release closes own, held, once no root holds it.
+func release(own *os.File) {
+	held.Lock()
+	defer held.Unlock()
+	if held.count[own]--; held.count[own] > 0 {
+		return
+	}
+	delete(held.count, own)
+	for id, f := range held.files {
+		if f == own {
+			delete(held.files, id)
+		}
+	}
+	_ = own.Close()
+}
+
+// Unstopped is a source given to ReaderAt that reads another until it is
+// stopped, as reading an archive opened in the tree is when canceled:
+// Unstopped returns that other, of the same offsets. Refer reads it, as an
+// archive read whole is kept, and read from, after another being read with
+// it is canceled.
+type Unstopped interface {
+	Unstopped() io.ReaderAt
+}
+
+// Filed is a source given to ReaderAt that reads a file from its start,
+// as one read until it is stopped, which File returns, or nil if it reads
+// none. Refer reads the file itself, as the source is closed with it.
+type Filed interface {
+	File() *os.File
 }
 
 // copyBuffer is how much of a file store reads at a time, and zeroBlock
@@ -814,10 +1085,15 @@ func (r *Root) Finish() error {
 	if err := r.blob.Truncate(r.off); err != nil {
 		return r.storeError(&fs.PathError{Op: "write", Path: r.blob.Name(), Err: files.UnwrapPath(err)})
 	}
-	if r.copied > 0 {
+	start := r.base
+	if r.kept {
+		// Entries refer to the archive copied (see Refer).
+		start += r.size
+	}
+	if end := r.base + r.copied; end > start {
 		// The archive copied, and decompressed, is no longer needed: its
 		// space is freed, where the file system can, as a hole.
-		_ = unix.Fallocate(int(r.blob.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, r.base, r.copied)
+		_ = unix.Fallocate(int(r.blob.Fd()), unix.FALLOC_FL_PUNCH_HOLE|unix.FALLOC_FL_KEEP_SIZE, start, end-start)
 	}
 	r.finish()
 	return nil
@@ -996,16 +1272,58 @@ func (r *Root) Open(rel string, follow bool) (source.File, error) {
 		return nil, r.pathError("open", rel, files.ErrNotRegular)
 	}
 	info := fileInfo{name: path.Base(r.Path(rel)), size: e.Stat.Size, mode: r.fileMode(e.Stat.Mode), mtime: e.Stat.Mtime}
-	return &file{SectionReader: io.NewSectionReader(r.blob, e.off, e.Stat.Size), info: info}, nil
+	var src io.ReaderAt = r.blob
+	if e.src != nil {
+		src = e.src
+	}
+	f := &file{SectionReader: io.NewSectionReader(src, e.off, e.Stat.Size), info: info}
+	switch s := e.src.(type) {
+	case *os.File:
+		f.backing = func() any {
+			if info, err := s.Stat(); err == nil {
+				return info.Sys()
+			}
+			return nil
+		}
+	case Backed:
+		f.backing = s.Sys
+	}
+	return f, nil
 }
 
-// file is a regular file of the archive, open for reading.
+// Backed is a source read in place that reads a file on disk, which may
+// change, as a partition of a disk image in a file: Sys returns that
+// file's status as it is now, as fs.FileInfo.Sys does, or nil if it reads
+// none. A file of an archive read from it is Backed too.
+type Backed interface {
+	Sys() any
+}
+
+// file is a regular file of the archive, open for reading. backing, if
+// set, returns the status of the file on disk it is read from in place.
 type file struct {
 	*io.SectionReader
-	info fileInfo
+	info    fileInfo
+	backing func() any
 }
 
-func (f *file) Stat() (fs.FileInfo, error) { return f.info, nil }
+// Stat returns what the archive records of the file, and as its Sys the
+// status of the file on disk it is read from in place, if any, as it is
+// now, which tells whether it has changed since.
+func (f *file) Stat() (fs.FileInfo, error) {
+	info := f.info
+	info.sys = f.Sys()
+	return info, nil
+}
+
+// Sys returns the status of the file on disk f is read from in place, as
+// it is now, or nil (see Backed).
+func (f *file) Sys() any {
+	if f.backing == nil {
+		return nil
+	}
+	return f.backing()
+}
 
 // Close does nothing: the blob stays open for the root.
 func (f *file) Close() error { return nil }
@@ -1016,6 +1334,7 @@ type fileInfo struct {
 	size  int64
 	mode  fs.FileMode
 	mtime time.Time
+	sys   any
 }
 
 func (fi fileInfo) Name() string       { return fi.name }
@@ -1023,11 +1342,13 @@ func (fi fileInfo) Size() int64        { return fi.size }
 func (fi fileInfo) Mode() fs.FileMode  { return fi.mode }
 func (fi fileInfo) ModTime() time.Time { return fi.mtime }
 func (fi fileInfo) IsDir() bool        { return false }
-func (fi fileInfo) Sys() any           { return nil }
+func (fi fileInfo) Sys() any           { return fi.sys }
 
 var (
-	_ source.Archive  = (*Root)(nil)
-	_ source.Recorder = (*Root)(nil)
-	_ source.Subtree  = (*Root)(nil)
-	_ source.File     = (*file)(nil)
+	_ source.Archive    = (*Root)(nil)
+	_ source.Recorder   = (*Root)(nil)
+	_ source.Subtree    = (*Root)(nil)
+	_ source.Reloadable = (*Root)(nil)
+	_ source.File       = (*file)(nil)
+	_ Backed            = (*file)(nil)
 )

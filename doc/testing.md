@@ -82,40 +82,40 @@ waits for it.
   confirms when git is installed.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
-- **Inputs:** Child input encoding preserves explicit `cpio:`, `erofs:`, `tar:`,
-  `uki:` and `zip:` sides, and a colon and a path after an archive, split at the
-  last colon with a file before it, as one in the archive's name allows, with or
-  without a prefix, and an `@` and the archives to select of an initrd before
-  them. A side as `imaginate` takes it that starts as an unknown backend's name
-  is taken only with a file before a colon, whole if a file has its whole name,
-  and one of `git:` never. An `@` after a tar archive, or without archives after
-  it, is refused. The default path mode refuses bare files, pipes, FIFOs and
-  `/dev/zero` without waiting. A bare `/dev/null` path or symlink represents an
-  empty tree opposite a directory or revision. It is refused on both sides. The
-  combined archive size is known for regular files, including zero-length files.
-  A pipe makes the total unknown. An archive read in another for a colon path
-  adds its size to the total and what is read of it to the amount read, and is
-  stopped as the other side fails. The path is shown cleaned while it is read,
-  and in the header opposite git as the tree's titles show what was opened, an
-  entry with a colon in its name too, and an archive's `@` and archives to
-  select after its path. A `..` after a colon stays in the archive before it,
-  and names nothing without one. One taking an `@` leaves the archives to
-  select, which are then refused. An entry by the whole name, or by a name
-  before a colon, that can't be read fails rather than one before another colon
-  being opened. A directory or a symlink before a colon, a trailing one too, is
-  said to be no archive.
+- **Inputs:** Child input encoding preserves explicit `cpio:`, `disk:`,
+  `erofs:`, `tar:`, `uki:` and `zip:` sides, and a colon and a path after an
+  archive, split at the last colon with a file before it, as one in the
+  archive's name allows, with or without a prefix, and an `@` and the archives
+  to select of an initrd before them. A side as `imaginate` takes it that starts
+  as an unknown backend's name is taken only with a file before a colon, whole
+  if a file has its whole name, and one of `git:` never. An `@` after a tar
+  archive, or without archives after it, is refused. The default path mode
+  refuses bare files, pipes, FIFOs and `/dev/zero` without waiting. A bare
+  `/dev/null` path or symlink represents an empty tree opposite a directory or
+  revision. It is refused on both sides. The combined archive size is known for
+  regular files, including zero-length files. A pipe makes the total unknown. An
+  archive read in another for a colon path adds its size to the total and what
+  is read of it to the amount read, and is stopped as the other side fails. The
+  path is shown cleaned while it is read, and in the header opposite git as the
+  tree's titles show what was opened, an entry with a colon in its name too, and
+  an archive's `@` and archives to select after its path. A `..` after a colon
+  stays in the archive before it, and names nothing without one. One taking an
+  `@` leaves the archives to select, which are then refused. An entry by the
+  whole name, or by a name before a colon, that can't be read fails rather than
+  one before another colon being opened. A directory or a symlink before a
+  colon, a trailing one too, is said to be no archive.
 
-  As `imaginate`, the child detects bare archive files. Directories,
-  `/dev/null` and explicit prefixes work as in `binate`. Detection recognises
-  plain and gzipped tar, both populated and empty zip archives, and plain and
-  gzipped cpio archives and an initrd of both, and EROFS images, compressed
-  or not, where `mkfs.erofs` is installed. An empty tar archive, gzipped
-  text, plain text and a zero-byte input are rejected with a hint to use a
-  prefix. The format probe is capped at 16 MiB, and pipe reads replay the
-  buffered prefix. A skippable zstd frame or zeros past the cap give the
-  cap's error, as an initrd's padding could be longer. Read errors, including
-  ones during gzip detection, are propagated. The options `-g`, `--cached`
-  and `-C` are refused with a hint to use `agitate`.
+  As `imaginate`, the child detects bare archive files. Directories, `/dev/null`
+  and explicit prefixes work as in `binate`. Detection recognises plain and
+  gzipped tar, both populated and empty zip archives, and plain and gzipped cpio
+  archives and an initrd of both, an MBR disk image, and EROFS images,
+  compressed or not, where `mkfs.erofs` is installed. An empty tar archive, an
+  MBR without partitions, gzipped text, plain text and a zero-byte input are
+  rejected with a hint to use a prefix. The format probe is capped at 16 MiB,
+  and pipe reads replay the buffered prefix. A skippable zstd frame or zeros
+  past the cap give the cap's error, as an initrd's padding could be longer.
+  Read errors, including ones during gzip detection, are propagated. The options
+  `-g`, `--cached` and `-C` are refused with a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -204,6 +204,17 @@ waits for it.
   a compressed one with a directory and with the uncompressed one, as
   `imaginate` tells them, in a tar archive after a colon, and read from
   `/dev/fd/3`. They need `mkfs.erofs` and are skipped without it.
+- **Disk images:** The tests compare MBR disk images with each other, as
+  `imaginate` tells them too, with a directory, and read one from
+  `/dev/fd/3`. An EROFS image in a partition, given after the image and a
+  colon, compares with the tree it was made of where `mkfs.erofs` is
+  installed. Images in two directories, opened with `o`, compare by their
+  partitions, read after the images' files are closed. A tar archive in a
+  partition, opened again once its image has changed in place, is read again
+  rather than shown as it was. A rescan reads an image's table again once it
+  has changed in place, a partition moved with the same contents then still
+  the same, and an emptied table given a partition again. A partition then
+  beyond the image's end is warned of, as on opening it.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -226,7 +237,9 @@ waits for it.
   fails without going on to the second, and one read as a pipe, stopped once
   it is copied, fails before any entry is read from the copy. /dev/null has a
   temporary file for an archive opened in its place, as in a commit's trees,
-  and a side without one fails to open one instead of opening nothing.
+  and a side without one fails to open one instead of opening nothing. A
+  disk image in a zip archive, read whole, has its partitions read after
+  reading is canceled, as of the other side, as its root is kept.
 - **Within archives:** a directory in a tar archive is compared with a
   directory in a gzipped tar archive inside a zip archive, given after colons,
   and the titles show them. As `imaginate`, without prefixes, that directory
@@ -374,6 +387,23 @@ waits for it.
   intact. A
   directory of a root, as one opened, has the entries below it, with their
   paths in the archive.
+  An entry referring to the archive reads its contents from a file in place,
+  through a descriptor of its own once the file given is closed, and sees
+  changes to the file. Roots of the same file share that descriptor, which
+  stays open until the last is closed. A source reading a file, as one
+  opened in the tree, is read the same way. It reads from a file of another
+  archive too, from what a source read until it is stopped reads, once it
+  is stopped, and from a
+  pipe's copy, which `Finish` then keeps while freeing the scratch space
+  after it. A file read in place gives the status of the file on disk it is
+  read from as its `Sys`, through an archive read in place from it too, and
+  that status changes as the file does. A stored file gives none. A range
+  beyond the archive is refused. A root referring to a file in place, or
+  made one read in place with nothing referring to it, is read again on
+  reloading once the file has changed, from the descriptor it holds, and a
+  directory of it as a root of its own, opposite git too, is that of the
+  root read again. One unchanged, copied from a pipe or not
+  made to be read again isn't, and an error reading it again is returned.
   Scratch space, as compressed parts are decompressed to, follows the copy
   and the scratch space before it, reads back what was written, and is freed
   with the copy, while files stored after it are kept. Scratch space written
@@ -440,6 +470,17 @@ waits for it.
   Fuzzing checks that inputs are detected and read or rejected without a
   panic, and walks each tree that reads. The tests need `mkfs.erofs` and are
   skipped without it.
+- **formats/disk:** An MBR disk's partitions read as files named by their
+  numbers, recording no modes, from a file, a file of another archive and a
+  pipe, and a file's partitions show changes made after reading. Logical
+  partitions are numbered from 5 and the extended partition is left out. A
+  partition cut short by the end of the image is truncated and one beyond it
+  is left out, each with a warning. GPT disks of 512 and 4096 byte sectors
+  that `sfdisk` makes are read, skipped without it, and the 4096 byte one
+  without its `--sector-size`. One whose primary header is corrupt is
+  detected and read from its backup with a warning. An empty image and one
+  without a table fail, and detection tells neither, nor an MBR without
+  partitions. A fuzz target reads arbitrary input.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field

@@ -216,15 +216,20 @@ func (t *TreeScreen) Scan() *scan.Scan {
 	return t.scan
 }
 
-// Rescan cancels a running scan and starts another.
+// Rescan cancels a running scan and starts another. What reading an
+// archive read again for it left out is shown, as when it was opened.
 func (t *TreeScreen) Rescan() {
 	roots := t.roots
+	var warnings [2][]string
 	for i, root := range roots {
 		if r, ok := root.(source.Reloadable); ok {
 			next, err := r.Reload()
 			if err != nil {
 				t.app.ShowError("Unable to rescan", errorTexts(err)...)
 				return
+			}
+			if w, ok := next.(warner); ok && next != root {
+				warnings[i] = w.Warnings()
 			}
 			roots[i] = next
 		}
@@ -238,6 +243,9 @@ func (t *TreeScreen) Rescan() {
 	t.scan.Lock()
 	t.model.SetRoot(t.scan.Root)
 	t.scan.Unlock()
+	if title, texts := warningTexts(warnings); title != "" {
+		t.app.ShowError(title, texts...)
+	}
 }
 
 // Tick refreshes the screen while scanning, and starts rechecks queued

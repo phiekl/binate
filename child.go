@@ -632,7 +632,8 @@ func (c *child) openSelected(i int, f source.File, name, set string, p *archive.
 	var r io.Reader
 	var format string
 	if ra, size, ok := readerAt(f); ok {
-		src := &stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: stop}
+		file, _ := ra.(*os.File)
+		src := &stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: stop, ra: ra, file: file}
 		format, err = detectFormat(func() io.Reader { return io.NewSectionReader(src, 0, size) })
 		r = src
 	} else {
@@ -662,7 +663,27 @@ func (c *child) openSelected(i int, f source.File, name, set string, p *archive.
 		_ = blob.Truncate(base)
 		return nil, err
 	}
+	rereadable(root, read, blob, name)
 	return root, nil
+}
+
+// rereadable makes root, read with read into blob as name, one a rescan
+// reads again where it is read in place and has changed (see
+// archive.Root.Reload), into blob after what it holds then, which is
+// truncated to that again if reading fails.
+func rereadable(root *archive.Root, read archive.Reader, blob *os.File, name string) {
+	root.Rereadable(func(src io.Reader) (*archive.Root, error) {
+		info, err := blob.Stat()
+		if err != nil {
+			return nil, err
+		}
+		root, err := read(src, blob, name, nil)
+		if err != nil {
+			_ = blob.Truncate(info.Size())
+			return nil, err
+		}
+		return root, nil
+	})
 }
 
 // readerAt returns f to read at any offset, and its size, if it can be:
@@ -708,11 +729,31 @@ func (s *stopReader) Stopped() error {
 	}
 }
 
-// stopSection reads its section until stop is closed.
+// stopSection reads its section, of ra from its start, until stop is
+// closed, while entries of the archive read in place read ra itself (see
+// archive.Unstopped), or file, if ra is it, which they read after it is
+// closed (see archive.Filed).
 type stopSection struct {
 	*io.SectionReader
 	stop <-chan struct{}
+	ra   io.ReaderAt
+	file *os.File
 }
+
+// Unstopped returns what the section is of, for archive.Unstopped.
+func (s *stopSection) Unstopped() io.ReaderAt {
+	return s.ra
+}
+
+// File returns the file the section is of, for archive.Filed.
+func (s *stopSection) File() *os.File {
+	return s.file
+}
+
+var (
+	_ archive.Filed     = (*stopSection)(nil)
+	_ archive.Unstopped = (*stopSection)(nil)
+)
 
 func (s *stopSection) Read(b []byte) (int, error) {
 	if err := s.Stopped(); err != nil {
@@ -875,6 +916,7 @@ func (c *child) readArchive(i int, side input) (input, error) {
 	if err != nil {
 		return side, &app.ReadError{Side: i, Path: side.path, Err: err}
 	}
+	rereadable(root, read, c.blobs[i], withSet(side.path, side.set))
 	if side.at >= 0 {
 		if root, err = c.within(i, root, side.inner); err != nil {
 			return side, err

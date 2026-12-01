@@ -59,7 +59,8 @@ type DiskRoot interface {
 	Editable() bool
 }
 
-// Reloadable is a root whose listing uses metadata read for each scan.
+// Reloadable is a root whose listing uses metadata read for each scan, or
+// is read again for one where what it was read from has changed.
 type Reloadable interface {
 	Root
 	Reload() (Root, error)

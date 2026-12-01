@@ -8,7 +8,8 @@ SPDX-License-Identifier: MIT
 
 binate compares directory trees side by side in the terminal. Either side can
 be a directory on disk, a git revision, the git index or work tree, a tar or
-zip archive, a Linux initrd, a unified kernel image (UKI) or an EROFS image.
+zip archive, a Linux initrd, a unified kernel image (UKI), an EROFS image or a
+disk image.
 It highlights differences in file contents and metadata and shows text changes
 line by line.
 
@@ -100,9 +101,10 @@ cpio archives and the compression formats Linux supports for initrds. Use
 `cpio:initrd@1` to show only the second archive. Use `uki:image.efi` to
 compare a unified kernel image by its stub and sections, with initrds left
 packed for `o` to open. Use `erofs:system.img` to compare an EROFS image as
-Linux mounts it, compressed or not. Use a pipe or process substitution to
-compare a tree from another host or a container without first saving the
-archive to a file.
+Linux mounts it, compressed or not. Use `disk:disk.img` to compare the
+partitions of a disk image, of a GPT or an MBR, for `o` to open. Use a pipe or
+process substitution to compare a tree from another host or a container without
+first saving the archive to a file.
 
 binate keeps the archived file contents in an unnamed temporary file in
 `TMPDIR` (default `/tmp`) and uses the metadata the archive records. Run binate
@@ -226,6 +228,13 @@ Compare two EROFS images, as of two releases of a system:
 $ binate erofs:system-1.0.erofs erofs:system-1.1.erofs
 ```
 
+Compare the EROFS root file systems in the second partitions of two disk
+images:
+
+```
+$ binate disk:disk-1.0.img:p2 disk:disk-1.1.img:p2
+```
+
 Compare a tarball and a zip archive with automatic format detection:
 
 ```
@@ -266,7 +275,7 @@ The build targets x86-64-v3 CPUs (roughly 2013 and later) by default.
 x86-64 or arm64, and a 32-bit build stops with an error saying so. Install
 `agitate` and `imaginate` as symlinks to `binate`, as in the build directory.
 Use `agitate` to compare git revisions without `-g` and `imaginate` to compare
-archives without `cpio:`, `erofs:`, `tar:`, `uki:` or `zip:`.
+archives without `cpio:`, `disk:`, `erofs:`, `tar:`, `uki:` or `zip:`.
 
 `make man` builds binate(1) from [doc/binate.1.md](doc/binate.1.md) and
 binate-manual(7) from [doc/manual.md](doc/manual.md). It links the corresponding
@@ -283,9 +292,10 @@ and `golang.org/x/sys`. `go-landlock` provides the sandbox. For archive
 decompression, binate uses `ulikunitz/xz` for xz and lzma, `klauspost/compress`
 for zstd, `pierrec/lz4` for lz4 and Go's standard library for deflate, gzip and
 bzip2. binate uses `pxy.se/go/initrd` to read initrds, including archives
-compressed with lzo, `pxy.se/go/uki` to read UKIs and `pxy.se/go/erofs` to
-read EROFS images. The line diff is Go's `internal/diff`, changed to return
-line operations (BSD-3-Clause, see [LICENSES](LICENSES)).
+compressed with lzo, `pxy.se/go/uki` to read UKIs, `pxy.se/go/erofs` to
+read EROFS images and `pxy.se/go/diskpart` to read partition tables. The line
+diff is Go's `internal/diff`, changed to return line operations (BSD-3-Clause,
+see [LICENSES](LICENSES)).
 
 See [doc/CONTRIBUTING.md](doc/CONTRIBUTING.md) for conventions and
 [doc/testing.md](doc/testing.md) for what the tests cover.

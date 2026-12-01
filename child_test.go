@@ -15,7 +15,9 @@ import (
 	"sync"
 	"testing"
 
+	"pxy.se/go/binate/internal/disktest"
 	"pxy.se/go/binate/internal/formats/archive"
+	"pxy.se/go/binate/internal/stat"
 )
 
 // stopAtFile is a zip archive in memory, opened in the tree as a file of
@@ -192,4 +194,44 @@ func testZip(t *testing.T) ([]byte, int64) {
 		t.Fatal(err)
 	}
 	return buf.Bytes(), second
+}
+
+// TestOpenArchiveKeptAfterStop checks that a disk image opened in another
+// archive, read whole, has its partitions read once reading is canceled
+// after, as of the other side, as its root is kept to open again.
+func TestOpenArchiveKeptAfterStop(t *testing.T) {
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	outer := archive.New("a.zip", "zip", blob, nil)
+	image := disktest.MBR("first\n")
+	e := &archive.Entry{Stat: stat.Stat{Mode: 0o100644, Size: int64(len(image))}}
+	if err := outer.Store(e, bytes.NewReader(image)); err != nil {
+		t.Fatal(err)
+	}
+	outer.Put("disk.img", e)
+	if err := outer.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	f, err := outer.Open("disk.img", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &child{blobs: [2]*os.File{blob}}
+	stop := make(chan struct{})
+	root, err := c.openArchive(0, f, "a.zip:disk.img", new(archive.Progress), stop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(stop)
+	p1, err := root.Open("p1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(p1)
+	if err != nil || !strings.HasPrefix(string(data), "first\n") {
+		t.Errorf("p1 holds %q, %v", data, err)
+	}
 }

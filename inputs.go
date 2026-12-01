@@ -23,6 +23,7 @@ import (
 	"pxy.se/go/binate/internal/files"
 	"pxy.se/go/binate/internal/formats/archive"
 	"pxy.se/go/binate/internal/formats/cpio"
+	"pxy.se/go/binate/internal/formats/disk"
 	"pxy.se/go/binate/internal/formats/erofs"
 	"pxy.se/go/binate/internal/formats/tar"
 	"pxy.se/go/binate/internal/formats/uki"
@@ -81,6 +82,7 @@ const gitBackend = "git"
 // name them, given as "tar:" without --git.
 var archiveFormats = map[string]archive.Format{
 	"cpio":  {Read: cpio.Read, Detect: cpio.Detect, Select: cpio.Select},
+	"disk":  {Read: disk.Read, Detect: disk.Detect, Extension: "img"},
 	"erofs": {Read: erofs.Read, Detect: erofs.Detect},
 	"tar":   {Read: tar.Read, Detect: tar.Detect},
 	"uki":   {Read: uki.Read, Detect: uki.Detect, Extension: "efi"},

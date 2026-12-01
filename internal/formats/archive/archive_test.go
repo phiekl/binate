@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -284,6 +286,215 @@ func TestReaderAtSparse(t *testing.T) {
 	}
 }
 
+// TestRefer checks that entries referring to the archive read their
+// contents from it: from a file in place, through a descriptor of its
+// own once the file given is closed, seeing changes to it, from a source
+// reading a file, as a section, through a descriptor of the file once it
+// is closed, from a file of another archive, from what a source read until
+// stopped reads, once it is stopped, and from the copy of a pipe in the
+// blob, which Finish then keeps, but for the space decompressed to after
+// it.
+func TestRefer(t *testing.T) {
+	const data = "0123456789"
+	path := filepath.Join(t.TempDir(), "disk.img")
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		src  func() io.Reader
+	}{
+		{"file", func() io.Reader {
+			f, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return f
+		}},
+		{"sized", func() io.Reader { return strings.NewReader(data) }},
+		{"filed", func() io.Reader {
+			f, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return &filed{SectionReader: io.NewSectionReader(f, 0, int64(len(data))), f: f}
+		}},
+		{"stopped", func() io.Reader {
+			return &stopping{SectionReader: io.NewSectionReader(strings.NewReader(data), 0, int64(len(data)))}
+		}},
+		{"pipe", func() io.Reader { return struct{ io.Reader }{strings.NewReader(data)} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRoot(t, nil)
+			src := tc.src()
+			if _, _, err := r.ReaderAt(src, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(r.Scratch(), "scratch"); err != nil {
+				t.Fatal(err)
+			}
+			e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 4}}
+			if err := r.Refer(e, 3); err != nil {
+				t.Fatal(err)
+			}
+			r.Put("p1", e)
+			putFile(t, r, "stored", "after")
+			for _, bad := range [][2]int64{{-1, 1}, {7, 4}, {0, 11}} {
+				if err := r.Refer(&Entry{Stat: stat.Stat{Size: bad[1]}}, bad[0]); err == nil {
+					t.Errorf("%d bytes at %d referred to", bad[1], bad[0])
+				}
+			}
+			if err := r.Finish(); err != nil {
+				t.Fatal(err)
+			}
+			switch f := src.(type) {
+			case *os.File:
+				_ = f.Close()
+			case *filed:
+				_ = f.f.Close()
+			case *stopping:
+				// As reading another archive with it is canceled.
+				f.stopped = true
+			}
+			if got := contents(t, r, "p1"); got != "3456" {
+				t.Errorf("p1 holds %q", got)
+			}
+			if got := contents(t, r, "stored"); got != "after" {
+				t.Errorf("stored holds %q", got)
+			}
+			if tc.name == "pipe" && canPunch(t, r.blob.Name()) {
+				b := make([]byte, 1)
+				if _, err := r.blob.ReadAt(b, r.base+int64(len(data))); err != nil || b[0] != 0 {
+					t.Errorf("the space decompressed to isn't freed: %q, %v", b, err)
+				}
+			}
+			if tc.name == "file" || tc.name == "filed" {
+				if err := os.WriteFile(path, []byte("abcdefghij"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if got := contents(t, r, "p1"); got != "defg" {
+					t.Errorf("p1 holds %q once changed", got)
+				}
+				if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// TestBacked checks that a file of an entry read in place from a file on
+// disk gives that file's status as its Sys, as it is now, through an
+// archive read from it in place too, and that a file stored in the blob
+// gives none.
+func TestBacked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "disk.img")
+	if err := os.WriteFile(path, []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r := newRoot(t, nil)
+	if _, _, err := r.ReaderAt(f, nil); err != nil {
+		t.Fatal(err)
+	}
+	e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 8}}
+	if err := r.Refer(e, 2); err != nil {
+		t.Fatal(err)
+	}
+	r.Put("p1", e)
+	putFile(t, r, "stored", "x")
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	ctime := func(root *Root, rel string) (syscall.Timespec, bool) {
+		t.Helper()
+		f, err := root.Open(rel, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return syscall.Timespec{}, false
+		}
+		return st.Ctim, true
+	}
+	if _, ok := ctime(r, "stored"); ok {
+		t.Error("a stored file gives a status")
+	}
+	before, ok := ctime(r, "p1")
+	if !ok {
+		t.Fatal("p1 gives no status")
+	}
+
+	// An archive in p1, read in place too.
+	p1, err := r.Open("p1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner := newRoot(t, nil)
+	if _, _, err := inner.ReaderAt(p1, nil); err != nil {
+		t.Fatal(err)
+	}
+	ie := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 2}}
+	if err := inner.Refer(ie, 1); err != nil {
+		t.Fatal(err)
+	}
+	inner.Put("q1", ie)
+	if err := inner.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := ctime(inner, "q1"); !ok || got != before {
+		t.Errorf("nested: %v, %t, want %v", got, ok, before)
+	}
+
+	// Past the clock's tick, for the change time to differ.
+	time.Sleep(20 * time.Millisecond)
+	if err := os.WriteFile(path, []byte("abcdefghij"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		root *Root
+		rel  string
+	}{{r, "p1"}, {inner, "q1"}} {
+		if after, ok := ctime(c.root, c.rel); !ok || after == before {
+			t.Errorf("%s once changed: %v, %t", c.rel, after, ok)
+		}
+	}
+}
+
+// stopping reads its section until stopped, which Unstopped reads
+// whatever (see Unstopped).
+type stopping struct {
+	*io.SectionReader
+	stopped bool
+}
+
+func (s *stopping) ReadAt(b []byte, off int64) (int, error) {
+	if s.stopped {
+		return 0, errors.New("canceled")
+	}
+	return s.SectionReader.ReadAt(b, off)
+}
+
+func (s *stopping) Unstopped() io.ReaderAt { return s.SectionReader }
+
+// filed is a section of f, from its start, which it says it reads (see
+// Filed).
+type filed struct {
+	*io.SectionReader
+	f *os.File
+}
+
+func (f *filed) File() *os.File { return f.f }
+
 // TestShared checks that a root read into a blob after another stores
 // its files after the other's, copying an archive and decompressing parts
 // there too, and frees that space without touching the other's files, and that the blob
@@ -333,6 +544,181 @@ func TestShared(t *testing.T) {
 	}
 	if got := contents(t, first, "f"); got != "first" {
 		t.Errorf("truncated, the first root's f holds %q", got)
+	}
+}
+
+// TestReload checks that a root whose entries refer to a file in place,
+// or made one read in place with none, is read again once the file has
+// changed, from the descriptor it holds, and
+// a directory of it as a root of its own, opposite git too, is that of the
+// root read again, but that one unchanged, copied from a pipe, or that
+// can't be read again isn't, and that an error reading it again is
+// returned.
+func TestReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "disk.img")
+	write := func(data string, mtime time.Time) {
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Of a file d/p of 2 bytes where its first byte says.
+	blob, err := NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	read := func(src io.Reader) (*Root, error) {
+		r := New("disk.img", "disk", blob, nil)
+		ra, _, err := r.ReaderAt(src, nil)
+		if err != nil {
+			return nil, err
+		}
+		b := make([]byte, 1)
+		if _, err := ra.ReadAt(b, 0); err != nil {
+			return nil, err
+		}
+		switch b[0] {
+		case 'x':
+			return nil, errors.New("broken")
+		case '-':
+			// None, as a disk image with no partitions.
+			if err := r.InPlace(); err != nil {
+				return nil, err
+			}
+			return r, r.Finish()
+		}
+		e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 2}}
+		if err := r.Refer(e, int64(b[0]-'0')); err != nil {
+			return nil, err
+		}
+		r.Put("d/p", e)
+		return r, r.Finish()
+	}
+	open := func() *Root {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		r, err := read(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Rereadable(read)
+		return r
+	}
+	reload := func(r *Root) *Root {
+		t.Helper()
+		next, err := r.Reload()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next.(*Root)
+	}
+
+	write("3--ab-cd", time.Unix(1e9, 0))
+	r := open()
+	if reload(r) != r {
+		t.Error("unchanged, read again")
+	}
+	sub, err := r.Sub("d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub.(*Root).SetGitModes()
+	write("6--ab-cd", time.Unix(2e9, 0))
+	next := reload(r)
+	if next == r || next.own != r.own || contents(t, next, "d/p") != "cd" {
+		t.Errorf("changed, read again as %q", contents(t, next, "d/p"))
+	}
+	if reload(next) != next {
+		t.Error("read again twice")
+	}
+	if got := reload(sub.(*Root)); got.Path("") != sub.(*Root).Path("") || !got.gitModes || contents(t, got, "p") != "cd" {
+		t.Errorf("directory read again as %q, git modes %v", got.Path(""), got.gitModes)
+	}
+
+	write("x--ab-cd", time.Unix(3e9, 0))
+	if _, err := next.Reload(); err == nil || err.Error() != "broken" {
+		t.Errorf("read again broken, %v", err)
+	}
+
+	write("---ab-cd", time.Unix(4e9, 0))
+	empty := open()
+	if reload(empty) != empty {
+		t.Error("empty, unchanged, read again")
+	}
+	write("6--ab-cd", time.Unix(5e9, 0))
+	if got := reload(empty); got == empty || contents(t, got, "d/p") != "cd" {
+		t.Error("empty, changed, not read again")
+	}
+
+	write("3--ab-cd", time.Unix(6e9, 0))
+	piped, err := read(struct{ io.Reader }{strings.NewReader("3--ab-cd")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	piped.Rereadable(read)
+	unset := open()
+	unset.reread = nil
+	write("6--ab-cd", time.Unix(7e9, 0))
+	for name, r := range map[string]*Root{"piped": piped, "not rereadable": unset} {
+		if reload(r) != r {
+			t.Errorf("%s, read again", name)
+		}
+	}
+}
+
+// TestReferShared checks that roots referring to the same file, as each
+// version of an image opened again once changed, share one descriptor of
+// it, which stays open until the last is closed, and those of another
+// file have their own.
+func TestReferShared(t *testing.T) {
+	dir := t.TempDir()
+	refer := func(name string) *Root {
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		r := newRoot(t, nil)
+		if _, _, err := r.ReaderAt(f, nil); err != nil {
+			t.Fatal(err)
+		}
+		e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 4}}
+		if err := r.Refer(e, 3); err != nil {
+			t.Fatal(err)
+		}
+		r.Put("p1", e)
+		if err := r.Finish(); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, name := range []string{"a.img", "b.img"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("0123456789"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, again, other := refer("a.img"), refer("a.img"), refer("b.img")
+	if first.own != again.own || first.own == other.own {
+		t.Fatal("not one descriptor of each file")
+	}
+	own := first.own
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, again, "p1"); got != "3456" {
+		t.Errorf("once another is closed, read %q", got)
+	}
+	if err := again.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := own.Stat(); err == nil {
+		t.Error("open once all are closed")
 	}
 }
 
