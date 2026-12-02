@@ -11,6 +11,7 @@ package archive
 import (
 	"bytes"
 	"cmp"
+	"container/list"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +110,11 @@ type Root struct {
 	inPlace bool
 	status  any
 	reread  func(src io.Reader) (*Root, error)
+	// extentBytes is the memory the extents of files referred to take
+	// (see ExtentsFit), and later keeps the extents found of files
+	// referred to later, of those read last (see ReferLater).
+	extentBytes int64
+	later       *laterCache
 	// warnings are of what reading left out (see Warn).
 	warnings []string
 	// keepDirs is set where a directory stays, empty too, in place of an
@@ -484,20 +490,153 @@ func (r *Root) Close() error {
 // Changes to that file after it is read are seen in e, unlike in files
 // stored.
 func (r *Root) Refer(e *Entry, off int64) error {
-	size := e.Stat.Size
-	if off < 0 || size < 0 || off > r.size-size {
-		return fmt.Errorf("%d bytes at %d, beyond the archive's end", size, off)
+	if off < 0 {
+		return fmt.Errorf("%d bytes at %d, before the archive's start", e.Stat.Size, off)
 	}
-	src, err := r.readInPlace()
+	return r.ReferExtents(e, []Extent{{Off: off, Size: e.Stat.Size}})
+}
+
+// Extent is a part of a file's contents in an archive, of Size bytes at
+// Off, or of zeros, not in the archive, at an Off of Hole.
+type Extent struct {
+	Off, Size int64
+}
+
+// Hole is the Off of an Extent of zeros.
+const Hole = -1
+
+// ReferExtents is Refer of a file whose contents are in parts, extents,
+// in their order, of e.Stat.Size bytes in all, as a file of a file system
+// in clusters. Its parts of zeros are made as they are read.
+func (r *Root) ReferExtents(e *Entry, extents []Extent) error {
+	pos, holes, err := checkExtents(extents, e.Stat.Size, r.size)
 	if err != nil {
 		return err
 	}
-	if src == nil {
-		e.off, e.src = r.base+off, nil
-		r.kept = true
+	r.extentBytes += extentCost * int64(len(extents))
+	if holes > 0 && holes == len(extents) {
+		// Of zeros alone, read from nothing.
+		e.src, e.off = &extentsAt{extents: extents, pos: pos}, 0
 		return nil
 	}
-	e.off, e.src = off, src
+	src, base, err := r.referred()
+	if err != nil {
+		return err
+	}
+	if len(extents) <= 1 {
+		e.src, e.off = src, base
+		if len(extents) == 1 {
+			e.off += extents[0].Off
+		}
+		return nil
+	}
+	x := r.extentsAt(src, base)
+	x.extents, x.pos = extents, pos
+	e.src, e.off = &x, 0
+	return nil
+}
+
+// checkExtents checks the extents of a file of size bytes are of it and
+// in an archive of archiveSize bytes, and returns where each starts in the
+// file, and how many are of zeros.
+func checkExtents(extents []Extent, size, archiveSize int64) ([]int64, int, error) {
+	var total int64
+	holes := 0
+	for _, x := range extents {
+		switch {
+		case x.Size < 0 || x.Off != Hole && (x.Off < 0 || x.Off > archiveSize-x.Size):
+			return nil, 0, fmt.Errorf("%d bytes at %d, beyond the archive's end", x.Size, x.Off)
+		case x.Off == Hole:
+			holes++
+		}
+		total += x.Size
+	}
+	if total != size {
+		return nil, 0, fmt.Errorf("parts of %d bytes of a file of %d", total, size)
+	}
+	pos := make([]int64, len(extents))
+	for i := 1; i < len(extents); i++ {
+		pos[i] = pos[i-1] + extents[i-1].Size
+	}
+	return pos, holes, nil
+}
+
+// referred returns what a file referred to reads from, and where the
+// archive starts in it: the archive where ReaderAt reads it in place, or
+// nil of its copy in the blob, from the start of the root's space, which
+// then stays (see Refer). One in place can be read again (see Reload).
+func (r *Root) referred() (io.ReaderAt, int64, error) {
+	src, err := r.readInPlace()
+	if err != nil {
+		return nil, 0, err
+	}
+	if src == nil {
+		// Of the copy, from the start of the root's space in the blob,
+		// which isn't backed by a file that may change.
+		r.kept = true
+		return nil, r.base, nil
+	}
+	return src, 0, nil
+}
+
+// extentsAt returns an extentsAt of no extents yet, reading what referred
+// returned, src from base.
+func (r *Root) extentsAt(src io.ReaderAt, base int64) extentsAt {
+	if src == nil {
+		return extentsAt{ra: r.blob, base: base}
+	}
+	return extentsAt{ra: src, base: base, backed: src}
+}
+
+// extentCost is the memory an extent of a file referred to takes, with
+// where it starts in the file, and extentsBudget how much the extents of a
+// root's files referred to should take, and again those ReferLater keeps.
+const extentCost = 24
+
+var extentsBudget int64 = 64 << 20
+
+// ExtentsFit reports whether n more extents of files referred to take no
+// more memory than they should, and no file has been referred to later. A
+// format refers to a file of extents that don't with ReferLater instead,
+// as a file system can have many files of the same clusters, each of
+// millions of extents, which would take memory of their number. Once one
+// has, the extents of the files after aren't found only to be dropped.
+func (r *Root) ExtentsFit(n int) bool {
+	return r.later == nil && r.extentBytes+extentCost*int64(n) <= extentsBudget
+}
+
+// ReferLater is ReferExtents of a file whose extents extents finds as it
+// is read, of the archive from its start, src, rather than at once. The
+// extents found are kept of the files read last, in as much memory as
+// ExtentsFit allows those referred to at once, but always of the file
+// read last, and found again once dropped. They are checked as
+// ReferExtents checks them, and an error finding or checking them is one
+// of reading the file.
+func (r *Root) ReferLater(e *Entry, extents func(src io.ReaderAt) ([]Extent, error)) error {
+	src, base, err := r.referred()
+	if err != nil {
+		return err
+	}
+	archive := src
+	if src == nil {
+		archive = io.NewSectionReader(r.blob, base, r.size)
+	}
+	if r.later == nil {
+		r.later = &laterCache{list: list.New()}
+	}
+	size, archiveSize := e.Stat.Size, r.size
+	e.src, e.off = &laterAt{
+		cache:    r.later,
+		template: r.extentsAt(src, base),
+		find: func() ([]Extent, []int64, error) {
+			x, err := extents(archive)
+			if err != nil {
+				return nil, nil, err
+			}
+			pos, _, err := checkExtents(x, size, archiveSize)
+			return x, pos, err
+		},
+	}, 0
 	return nil
 }
 
@@ -536,6 +675,122 @@ func (r *Root) readInPlace() (io.ReaderAt, error) {
 	}
 	r.inPlace = true
 	return src, nil
+}
+
+// laterCache keeps the extents found of files referred to later, of those
+// read last before, within extentsBudget, but those of the file read last
+// always. list holds the files whose extents it keeps, of the one read
+// last at its back, and bytes is the memory their extents take.
+type laterCache struct {
+	mu    sync.Mutex
+	list  *list.List
+	bytes int64
+}
+
+// laterAt reads a file referred to later, finding its extents with find
+// where cache doesn't keep them, as x, of what template reads.
+type laterAt struct {
+	cache    *laterCache
+	template extentsAt
+	find     func() ([]Extent, []int64, error)
+	x        *extentsAt
+	elem     *list.Element
+}
+
+// extents returns the extents of the file, kept or found.
+func (l *laterAt) extents() (*extentsAt, error) {
+	c := l.cache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l.x != nil {
+		c.list.MoveToBack(l.elem)
+		return l.x, nil
+	}
+	extents, pos, err := l.find()
+	if err != nil {
+		return nil, err
+	}
+	x := l.template
+	x.extents, x.pos = extents, pos
+	l.x, l.elem = &x, c.list.PushBack(l)
+	c.bytes += extentCost * int64(len(extents))
+	for c.bytes > extentsBudget && c.list.Len() > 1 {
+		old := c.list.Remove(c.list.Front()).(*laterAt)
+		c.bytes -= extentCost * int64(len(old.x.extents))
+		old.x, old.elem = nil, nil
+	}
+	return l.x, nil
+}
+
+func (l *laterAt) ReadAt(b []byte, off int64) (int, error) {
+	x, err := l.extents()
+	if err != nil {
+		return 0, err
+	}
+	return x.ReadAt(b, off)
+}
+
+// Sys is that of the extents read (see extentsAt.Sys).
+func (l *laterAt) Sys() any {
+	return l.template.Sys()
+}
+
+// extentsAt reads a file's extents in ra, from base, as one, making those
+// of zeros. backed is ra where it is read in place, for its status (see
+// Backed).
+type extentsAt struct {
+	ra      io.ReaderAt
+	base    int64
+	extents []Extent
+	// pos is where each extent starts in the file.
+	pos    []int64
+	backed io.ReaderAt
+}
+
+func (x *extentsAt) ReadAt(b []byte, off int64) (int, error) {
+	read := 0
+	// The extent off is in, the last that starts at off or before.
+	i, _ := slices.BinarySearch(x.pos, off+1)
+	for i--; len(b) > 0 && i >= 0 && i < len(x.extents); i++ {
+		e, at := x.extents[i], off-x.pos[i]
+		if at >= e.Size {
+			continue
+		}
+		want := min(int64(len(b)), e.Size-at)
+		if e.Off == Hole {
+			clear(b[:want])
+			read += int(want)
+			b, off = b[want:], off+want
+			continue
+		}
+		n, err := x.ra.ReadAt(b[:want], x.base+e.Off+at)
+		read += n
+		b, off = b[n:], off+int64(n)
+		if int64(n) < want || (err != nil && err != io.EOF) {
+			if err == nil || err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return read, err
+		}
+	}
+	if len(b) > 0 {
+		return read, io.EOF
+	}
+	return read, nil
+}
+
+// Sys returns the status of the file the extents are read from in place,
+// as it is now, or nil (see Backed).
+func (x *extentsAt) Sys() any {
+	switch s := x.backed.(type) {
+	case *os.File:
+		if info, err := s.Stat(); err == nil {
+			return info.Sys()
+		}
+	case Backed:
+		return s.Sys()
+	}
+	return nil
 }
 
 // Rereadable makes Reload read the root again with read, from its

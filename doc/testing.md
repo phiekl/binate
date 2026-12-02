@@ -83,8 +83,8 @@ waits for it.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
 - **Inputs:** Child input encoding preserves explicit `cpio:`, `disk:`,
-  `erofs:`, `tar:`, `uki:` and `zip:` sides, and a colon and a path after an
-  archive, split at the last colon with a file before it, as one in the
+  `erofs:`, `fat:`, `tar:`, `uki:` and `zip:` sides, and a colon and a path
+  after an archive, split at the last colon with a file before it, as one in the
   archive's name allows, with or without a prefix, and an `@` and the archives
   to select of an initrd before them. A side as `imaginate` takes it that starts
   as an unknown backend's name is taken only with a file before a colon, whole
@@ -108,14 +108,17 @@ waits for it.
   As `imaginate`, the child detects bare archive files. Directories, `/dev/null`
   and explicit prefixes work as in `binate`. Detection recognises plain and
   gzipped tar, both populated and empty zip archives, and plain and gzipped cpio
-  archives and an initrd of both, an MBR disk image, and EROFS images,
-  compressed or not, where `mkfs.erofs` is installed. An empty tar archive, an
-  MBR without partitions, gzipped text, plain text and a zero-byte input are
-  rejected with a hint to use a prefix. The format probe is capped at 16 MiB,
-  and pipe reads replay the buffered prefix. A skippable zstd frame or zeros
-  past the cap give the cap's error, as an initrd's padding could be longer.
-  Read errors, including ones during gzip detection, are propagated. The options
-  `-g`, `--cached` and `-C` are refused with a hint to use `agitate`.
+  archives, an initrd containing both, and an MBR disk image. With
+  `mkfs.erofs` installed, the tests cover compressed and uncompressed EROFS
+  images. With `mkfs.vfat` and `mcopy` installed, they cover FAT12 and FAT32
+  images and verify that a disk image with a FAT partition is detected as a
+  disk image. An empty tar archive, an MBR without partitions, gzipped text,
+  plain text and a zero-byte input are rejected with a hint to use a prefix. The
+  format probe is capped at 16 MiB, and pipe reads replay the buffered prefix. A
+  skippable zstd frame or zeros past the cap give the cap's error, as an
+  initrd's padding could be longer. Read errors, including ones during gzip
+  detection, are propagated. The options `-g`, `--cached` and `-C` are refused
+  with a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -214,6 +217,12 @@ waits for it.
   in-place change to the disk image. Rescan tests cover a partition that moved
   with its contents intact, a new partition in a previously empty table, and
   a warning when a partition starts beyond the end of the image.
+- **FAT file systems:** The tests compare an image with its source directory,
+  including a long filename and two-second mtime precision. They also
+  compare two FAT images with explicit prefixes and with `imaginate`, select
+  a FAT partition using `disk:<file>:p1`, and read an image from `/dev/fd/3`.
+  A rescan reads an image again once it has changed in place, one emptied
+  and given files again too. These tests require `mkfs.vfat` and `mcopy`.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -395,6 +404,19 @@ waits for it.
   read in place exposes the live backing file's status via `Sys`, including
   through nested archives. Stored entries have no backing file status. The
   tests also cover rejection of ranges outside the archive.
+  Tests for entries made up of extents cover reads across their boundaries,
+  from a file, a nested archive, a cancellation-aware source and a buffered
+  pipe. They check that in-place reads reflect changes to the backing file
+  and expose its file status. Zero extents produce zeros on their own or
+  alongside data extents. Tests reject extents outside the archive or with a
+  combined length different from the entry's size. An underlying read error
+  is returned with the number of bytes read, even when the source filled the
+  buffer. An entry referred to later finds its extents only when read, from
+  each kind of source, stopped or closed too. The root reports whether more
+  extents fit their budget, and none do once a file is referred to later.
+  Those found later are kept for the files read last within the same budget,
+  or for the last alone when it needs more, and found again once dropped. An
+  error finding them, or extents beyond the archive, fails the read.
   Reloading a root backed by a changed file reads it again through its held
   descriptor, even if the root has no entries. An opened directory uses the
   reloaded archive tree, including in a comparison with git. Reloading skips
@@ -477,6 +499,22 @@ waits for it.
   backup with a warning. Reading rejects empty images and images without a
   table. Detection also skips an MBR with no partitions. A fuzz target reads
   arbitrary input.
+- **formats/fat:** FAT12, FAT16 and FAT32 fixtures made with `mkfs.vfat` and
+  mtools produce the same tree from files and pipes. Tests cover long names,
+  lowercase short names, non-ASCII names, timestamps, short-name and
+  attribute details, and default extraction modes. Fragmented files read
+  across cluster runs, and in-place reads reflect changes to the image.
+  Other tests cover broken chains, directories at multiple paths, truncated
+  images, read errors after a directory's end marker, and entries with a
+  long name but no short name. Files without a first cluster read as zeros,
+  including a 4 GiB file whose zeros take up no temporary storage. Detection
+  accepts a FAT32 boot sector and rejects a truncated boot sector, zeros and
+  a disk image containing FAT. An image of 512 files sharing one chain of
+  32,762 separate clusters keeps the extents of only some of them, under
+  128 MiB where all would take 384 MiB, and allocates under 256 MiB reading
+  it, as the extents of the rest aren't found until read. The rest read the
+  same. A fuzz target reads arbitrary input and walks the file systems it
+  can open. Fixture tests require `mkfs.vfat` and mtools.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field
@@ -652,13 +690,14 @@ waits for it.
   show a difference. Tests cover the archive timestamp precision rules,
   exact comparisons between archives and the absence of mode, owner and
   mtime for implicit directories. The panels stay aligned across error rows.
-  The panels escape format-specific details, list them after the entry's size
-  and align them by label. The tests cover unequal values that display alike
-  and a missing field, such as a boot flag, marked against a blank row. An
-  entry with no format-specific details has no marks for those fields. A bare
-  entry, such as a partition, omits mode, owner, links and times. The tree
-  shows an entry's note, such as its partition type, dimmed and escaped after
-  its name. Narrow rows shorten the note first.
+  The panels escape format-specific details, list them after the entry's
+  size and align them by label. The tests cover unequal values that display
+  alike and a missing field, such as a boot flag, marked against a blank
+  row. An entry with no format-specific details has no marks for those
+  fields. A bare entry, such as a partition, omits mode, owner, links and
+  times. An entry shows its birth time where its archive records one, as FAT
+  does. The tree shows an entry's note, such as its partition type, dimmed
+  and escaped after its name. Narrow rows shorten the note first.
   Help is drawn like the loading box, its keys in columns with the vim-like
   key first and rules between
   the columns, its sections with their titles between lines joining the rules,

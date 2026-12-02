@@ -6,6 +6,7 @@ package archive
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -338,10 +339,46 @@ func TestRefer(t *testing.T) {
 				t.Fatal(err)
 			}
 			r.Put("p1", e)
+			// Of parts, as a file of a file system in clusters.
+			parts := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 6}}
+			if err := r.ReferExtents(parts, []Extent{{1, 2}, {6, 3}, {0, 1}}); err != nil {
+				t.Fatal(err)
+			}
+			r.Put("parts", parts)
+			// Of zeros too, and alone.
+			holes := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 6}}
+			if err := r.ReferExtents(holes, []Extent{{1, 2}, {Hole, 3}, {0, 1}}); err != nil {
+				t.Fatal(err)
+			}
+			r.Put("holes", holes)
+			zeros := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 4}}
+			if err := r.ReferExtents(zeros, []Extent{{Hole, 4}}); err != nil {
+				t.Fatal(err)
+			}
+			r.Put("zeros", zeros)
+			// Of extents found as it is read, of the archive from its
+			// start, once it is stopped or closed too.
+			later := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 6}}
+			err := r.ReferLater(later, func(src io.ReaderAt) ([]Extent, error) {
+				b := make([]byte, len(data))
+				if n, err := src.ReadAt(b, 0); n != len(data) || err != nil && err != io.EOF {
+					return nil, fmt.Errorf("the archive reads %q, %v", b[:n], err)
+				}
+				return []Extent{{1, 2}, {6, 3}, {0, 1}}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Put("later", later)
 			putFile(t, r, "stored", "after")
 			for _, bad := range [][2]int64{{-1, 1}, {7, 4}, {0, 11}} {
 				if err := r.Refer(&Entry{Stat: stat.Stat{Size: bad[1]}}, bad[0]); err == nil {
 					t.Errorf("%d bytes at %d referred to", bad[1], bad[0])
+				}
+			}
+			for _, bad := range [][]Extent{{{0, 2}, {7, 4}}, {{0, 2}, {2, 2}}, {{0, 2}, {-2, 4}}, {{0, 2}, {Hole, -1}, {0, 5}}} {
+				if err := r.ReferExtents(&Entry{Stat: stat.Stat{Size: 6}}, bad); err == nil {
+					t.Errorf("%v referred to", bad)
 				}
 			}
 			if err := r.Finish(); err != nil {
@@ -359,6 +396,39 @@ func TestRefer(t *testing.T) {
 			if got := contents(t, r, "p1"); got != "3456" {
 				t.Errorf("p1 holds %q", got)
 			}
+			if got := contents(t, r, "parts"); got != "126780" {
+				t.Errorf("parts holds %q", got)
+			}
+			if got := contents(t, r, "holes"); got != "12\x00\x00\x000" {
+				t.Errorf("holes holds %q", got)
+			}
+			if got := contents(t, r, "zeros"); got != "\x00\x00\x00\x00" {
+				t.Errorf("zeros holds %q", got)
+			}
+			if got := contents(t, r, "later"); got != "126780" {
+				t.Errorf("later holds %q", got)
+			}
+			// Read at each offset, across the parts.
+			f, err := r.Open("parts", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for off := range 7 {
+				b := make([]byte, 3)
+				n, err := f.(io.ReaderAt).ReadAt(b, int64(off))
+				if want := "126780"[off:min(off+3, 6)]; string(b[:n]) != want || (n < 3) != (err == io.EOF) {
+					t.Errorf("at %d: %q, %v, want %q", off, b[:n], err, want)
+				}
+			}
+			// Of the file read in place, and of none of a copy.
+			info, err := f.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := info.Sys().(*syscall.Stat_t); ok != (tc.name == "file" || tc.name == "filed") {
+				t.Errorf("parts gives a status: %t", ok)
+			}
+			_ = f.Close()
 			if got := contents(t, r, "stored"); got != "after" {
 				t.Errorf("stored holds %q", got)
 			}
@@ -375,12 +445,142 @@ func TestRefer(t *testing.T) {
 				if got := contents(t, r, "p1"); got != "defg" {
 					t.Errorf("p1 holds %q once changed", got)
 				}
+				if got := contents(t, r, "parts"); got != "bcghia" {
+					t.Errorf("parts holds %q once changed", got)
+				}
+				if got := contents(t, r, "later"); got != "bcghia" {
+					t.Errorf("later holds %q once changed", got)
+				}
 				if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
 		})
 	}
+}
+
+// TestReferLater checks the extents of files referred to fit while they
+// take no more memory than they should, and no file has been referred to
+// later, and then files referred to later
+// have their extents found as they are read, kept of the files read last
+// within as much again, but of the file read last always, and that an
+// error finding or checking them is one of reading.
+func TestReferLater(t *testing.T) {
+	defer func(budget int64) { extentsBudget = budget }(extentsBudget)
+	extentsBudget = 5 * extentCost
+	r := newRoot(t, nil)
+	if _, _, err := r.ReaderAt(strings.NewReader("0123456789"), nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if !r.ExtentsFit(5-2*i) || r.ExtentsFit(6-2*i) {
+			t.Fatalf("%d extents don't fit after %d files", 5-2*i, i)
+		}
+		e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 3}}
+		if err := r.ReferExtents(e, []Extent{{0, 1}, {5, 2}}); err != nil {
+			t.Fatal(err)
+		}
+		r.Put(fmt.Sprint("now", i), e)
+	}
+	if !r.ExtentsFit(1) || r.ExtentsFit(2) {
+		t.Fatal("not one extent fits after two files of two extents")
+	}
+	found := map[string]int{}
+	later := func(name string, extents []Extent, err error) {
+		size := int64(3)
+		if extents != nil {
+			size = 0
+			for _, x := range extents {
+				size += x.Size
+			}
+		}
+		e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: size}}
+		refer := func(io.ReaderAt) ([]Extent, error) {
+			found[name]++
+			return extents, err
+		}
+		if err := r.ReferLater(e, refer); err != nil {
+			t.Fatal(err)
+		}
+		r.Put(name, e)
+	}
+	later("a", []Extent{{1, 1}, {7, 1}, {8, 1}}, nil)
+	if r.ExtentsFit(1) {
+		t.Fatal("an extent fits after a file referred to later")
+	}
+	later("b", []Extent{{2, 1}, {8, 1}, {9, 1}}, nil)
+	later("large", []Extent{{0, 1}, {2, 1}, {4, 1}, {6, 1}, {8, 1}}, nil)
+	later("broken", nil, errors.New("broken"))
+	later("beyond", []Extent{{9, 3}}, nil)
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 0 {
+		t.Errorf("extents found before reading: %v", found)
+	}
+	// Of three extents each, of which as much again as the budget keeps
+	// one file's, and of more than it, kept alone.
+	for i, c := range []struct {
+		name, want string
+		found      int
+	}{{"a", "178", 1}, {"a", "178", 1}, {"b", "289", 1}, {"a", "178", 2}, {"large", "02468", 1}, {"large", "02468", 1}, {"a", "178", 3}} {
+		if got := contents(t, r, c.name); got != c.want || found[c.name] != c.found {
+			t.Errorf("%d: %s holds %q, found %d times, want %q, %d", i, c.name, got, found[c.name], c.want, c.found)
+		}
+	}
+	for _, name := range []string{"broken", "beyond"} {
+		f, err := r.Open(name, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, err := io.ReadAll(f); err == nil {
+			t.Errorf("%s read as %q", name, b)
+		}
+		_ = f.Close()
+	}
+}
+
+// TestReferFails checks that a file read in place in parts fails where
+// reading the source does, even with all it asked for.
+func TestReferFails(t *testing.T) {
+	src := &failing{Reader: strings.NewReader("0123456789")}
+	r := newRoot(t, nil)
+	if _, _, err := r.ReaderAt(src, nil); err != nil {
+		t.Fatal(err)
+	}
+	parts := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 4}}
+	if err := r.ReferExtents(parts, []Extent{{1, 2}, {6, 2}}); err != nil {
+		t.Fatal(err)
+	}
+	r.Put("parts", parts)
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	src.err = errors.New("broken")
+	f, err := r.Open("parts", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	b := make([]byte, 4)
+	if n, err := f.(io.ReaderAt).ReadAt(b, 0); n != 2 || !errors.Is(err, src.err) {
+		t.Errorf("read %d bytes, %v", n, err)
+	}
+}
+
+// failing is a sized source whose reads return all asked for, but with
+// err once set.
+type failing struct {
+	*strings.Reader
+	err error
+}
+
+func (f *failing) ReadAt(b []byte, off int64) (int, error) {
+	n, err := f.Reader.ReadAt(b, off)
+	if f.err != nil {
+		return n, f.err
+	}
+	return n, err
 }
 
 // TestBacked checks that a file of an entry read in place from a file on
@@ -448,11 +648,18 @@ func TestBacked(t *testing.T) {
 		t.Fatal(err)
 	}
 	inner.Put("q1", ie)
+	parts := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 3}}
+	if err := inner.ReferExtents(parts, []Extent{{1, 1}, {4, 2}}); err != nil {
+		t.Fatal(err)
+	}
+	inner.Put("q2", parts)
 	if err := inner.Finish(); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := ctime(inner, "q1"); !ok || got != before {
-		t.Errorf("nested: %v, %t, want %v", got, ok, before)
+	for _, rel := range []string{"q1", "q2"} {
+		if got, ok := ctime(inner, rel); !ok || got != before {
+			t.Errorf("nested %s: %v, %t, want %v", rel, got, ok, before)
+		}
 	}
 
 	// Past the clock's tick, for the change time to differ.

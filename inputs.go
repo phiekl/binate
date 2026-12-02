@@ -25,6 +25,7 @@ import (
 	"pxy.se/go/binate/internal/formats/cpio"
 	"pxy.se/go/binate/internal/formats/disk"
 	"pxy.se/go/binate/internal/formats/erofs"
+	"pxy.se/go/binate/internal/formats/fat"
 	"pxy.se/go/binate/internal/formats/tar"
 	"pxy.se/go/binate/internal/formats/uki"
 	"pxy.se/go/binate/internal/formats/zip"
@@ -84,6 +85,7 @@ var archiveFormats = map[string]archive.Format{
 	"cpio":  {Read: cpio.Read, Detect: cpio.Detect, Select: cpio.Select},
 	"disk":  {Read: disk.Read, Detect: disk.Detect, Extension: "img"},
 	"erofs": {Read: erofs.Read, Detect: erofs.Detect},
+	"fat":   {Read: fat.Read, Detect: fat.Detect, Extension: "img"},
 	"tar":   {Read: tar.Read, Detect: tar.Detect},
 	"uki":   {Read: uki.Read, Detect: uki.Detect, Extension: "efi"},
 	"zip":   {Read: zip.Read, Detect: zip.Detect},

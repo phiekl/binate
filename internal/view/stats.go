@@ -278,7 +278,8 @@ func statRows(sd *StatSide, compare scan.Attrs, home string) []statRow {
 	}
 	plain("ctime", formatStatTime(st.Ctime, 0), 0, 0)
 	plain("atime", formatStatTime(st.Atime, 0), 0, 0)
-	if !sd.InArchive {
+	// An archive records none, but a file system as FAT.
+	if !sd.InArchive || !st.Btime.IsZero() {
 		plain("btime", formatStatTime(st.Btime, 0), 0, 0)
 	}
 	return rows

@@ -741,6 +741,25 @@ func TestPanelDetails(t *testing.T) {
 	}
 }
 
+// TestPanelArchiveBtime checks that an entry of an archive shows its birth
+// time where the archive records one, as a FAT file system does, and else
+// none.
+func TestPanelArchiveBtime(t *testing.T) {
+	plain := file(t, 10, 0o644, "2026-11-02 14:10:00")
+	born := file(t, 10, 0o644, "2026-11-02 14:10:00")
+	born.Btime = local(t, "2026-11-01 09:00:00")
+	for _, tc := range []struct {
+		st   *stat.Stat
+		want string
+	}{{plain, ""}, {born, "btime │ 2026-11-01 09:00:00"}} {
+		side := StatSide{Stat: tc.st, Entries: -1, InArchive: true}
+		text := strings.Join(panelRowsText(drawPanelsOn(16, 14, [2]StatSide{side, side})), "\n")
+		if tc.want == "" && strings.Contains(text, "btime") || tc.want != "" && !strings.Contains(text, tc.want) {
+			t.Errorf("want %q:\n%s", tc.want, text)
+		}
+	}
+}
+
 // TestPanelDetailsAligned checks that details are aligned by their labels,
 // a blank row opposite one the other side lacks, as an MBR partition's
 // boot flag, which is marked from either side, so that each mark is of

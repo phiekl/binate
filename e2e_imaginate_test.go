@@ -234,7 +234,7 @@ func TestArchivesNamePipeErrors(t *testing.T) {
 	cmd.ExtraFiles = []*os.File{r}
 	code, out := failing(t, cmd, true)
 	_ = r.Close()
-	if want := "/dev/fd/3: not a cpio, disk, erofs, tar, uki or zip archive by its start"; code != 2 || !strings.Contains(out, want) {
+	if want := "/dev/fd/3: not a cpio, disk, erofs, fat, tar, uki or zip archive by its start"; code != 2 || !strings.Contains(out, want) {
 		t.Errorf("exit status %d, output %q, want %q", code, out, want)
 	}
 }
@@ -247,7 +247,7 @@ func TestArchivesNameErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{garbage, dir}, garbage + ": not a cpio, disk, erofs, tar, uki or zip archive by its start: give its format, as cpio:, disk:, erofs:, tar:, uki: or zip: before it"},
+		{[]string{garbage, dir}, garbage + ": not a cpio, disk, erofs, fat, tar, uki or zip archive by its start: give its format, as cpio:, disk:, erofs:, fat:, tar:, uki: or zip: before it"},
 		{[]string{empty, dir}, empty + ": empty, not an archive"},
 		{[]string{"/dev/zero", dir}, "/dev/zero: not a directory, an archive or /dev/null"},
 		{[]string{"-g", dir, dir}, "--git as imaginate"},
