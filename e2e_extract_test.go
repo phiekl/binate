@@ -8,6 +8,7 @@ import (
 	"archive/tar"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,8 +206,13 @@ func TestExtractUnreadable(t *testing.T) {
 	screen("to │ left/lib")
 	pt.Write("\r")
 	screen("Extracted, except 1 entry that could not be read")
-	screen("lib/secret:")
-	screen("permission denied")
+	// The failure starts with the path, whose length varies with TMPDIR
+	// and the random name of the temporary directory. The popup wraps it
+	// anywhere, so it is read with the breaks and spaces taken out.
+	scr := screen("any key closes")
+	if got := boxValue(scr, "failed │ "); !strings.HasSuffix(got, "/lib/secret:permissiondenied") {
+		t.Errorf("failure %q, want lib/secret's permission denied", got)
+	}
 	pt.Write("q")
 	quit(t, pt, offset, "x")
 	if code := pt.Exit(); code != 0 {
@@ -216,4 +222,32 @@ func TestExtractUnreadable(t *testing.T) {
 	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "ok" {
 		t.Errorf("extracted %q, %v, want only ok", files, err)
 	}
+}
+
+// boxValue returns the value after label on the screen and its wrapped
+// continuation, the text up to the box's next │ on each line until one
+// without any, joined with the spaces removed.
+func boxValue(scr, label string) string {
+	var b strings.Builder
+	col := -1
+	for _, line := range strings.Split(scr, "\n") {
+		runes := []rune(line)
+		if col < 0 {
+			i := strings.Index(line, label)
+			if i < 0 {
+				continue
+			}
+			col = len([]rune(line[:i+len(label)]))
+		}
+		if col > len(runes) {
+			break
+		}
+		text, _, _ := strings.Cut(string(runes[col:]), "│")
+		text = strings.ReplaceAll(text, " ", "")
+		if text == "" {
+			break
+		}
+		b.WriteString(text)
+	}
+	return b.String()
 }
