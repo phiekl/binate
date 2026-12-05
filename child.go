@@ -117,6 +117,11 @@ func runChild(specText string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	limit, err := archive.ParseDictLimit(os.Getenv(archive.DictLimitEnv))
+	if err != nil {
+		return fail("%v", err)
+	}
+	archive.SetDictLimit(limit)
 	sock, err := socketFile(spec.sock)
 	if err != nil {
 		return fail("%v", err)

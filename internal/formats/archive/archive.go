@@ -44,8 +44,9 @@ type Format struct {
 	Read Reader
 	// Detect reports whether the archive r reads from its start is of the
 	// format, reading as little of it as it needs to tell, which may be
-	// all of a compressed block.
-	Detect func(r io.Reader) bool
+	// all of a compressed block. It fails if it can't tell, with a
+	// DictLimitError of a stream over the dictionary limit.
+	Detect func(r io.Reader) (bool, error)
 	// Extension is what the names of its files end with, after a dot, if
 	// not the format's name, as "efi" of UKIs.
 	Extension string

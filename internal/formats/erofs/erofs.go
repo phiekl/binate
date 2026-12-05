@@ -156,11 +156,11 @@ const (
 
 // Detect reports whether r is an EROFS image, by the magic number of its
 // super block and its block size, of 512 bytes to 64 KiB.
-func Detect(r io.Reader) bool {
+func Detect(r io.Reader) (bool, error) {
 	b := make([]byte, superOffset+16)
 	if _, err := io.ReadFull(r, b); err != nil {
-		return false
+		return false, nil
 	}
 	bits := b[superOffset+12]
-	return binary.LittleEndian.Uint32(b[superOffset:]) == superMagic && bits >= 9 && bits <= 16
+	return binary.LittleEndian.Uint32(b[superOffset:]) == superMagic && bits >= 9 && bits <= 16, nil
 }

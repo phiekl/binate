@@ -581,6 +581,16 @@ file first. The kernel frees the file when **binate** exits. For a large
 archive, consider a different **TMPDIR** such as **/var/tmp** if **/tmp** is
 backed by memory.
 
+A stream compressed with xz, lzma or zstd declares the dictionary, or window,
+that decompressing it needs, and **binate** may keep up to that much in memory
+as it reads. A stream that declares more than 128 MiB fails to read, as the
+**zstd** command refuses one. Every preset of **xz** and every level of
+**zstd** stays within that. **BINATE_DICT_LIMIT** sets another limit (see
+[Environment](#environment)). This applies to tar, zip and cpio archives,
+initrds included. For a zip entry compressed with lzma, **binate** applies the
+limit to the smaller of the declared dictionary size and the entry's
+uncompressed size.
+
 A read error opens a box titled **Unable to read the left side** or **Unable
 to read the right side**. Pressing any key closes the box, prints the error
 and exits with status 2. On a terminal too small for the box, **binate**
@@ -965,7 +975,9 @@ For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
 **zip:** explicitly for an archive preceded by other data, such as a
 self-extracting zip. If detection fails, the error suggests using a prefix.
-A zero-byte input is rejected.
+A zero-byte input is rejected. A stream compressed over the dictionary limit
+can't be decompressed to tell its format, and detection fails with the limit's
+error.
 
 File detection runs in the child after applying Landlock and before the
 comparison screen opens. **Ctrl+c** exits during detection. Pipe detection
@@ -1831,6 +1843,12 @@ escapes unambiguous.
 - **BINATE_EXTRACT_DIR**: Default extraction directory. **--extract-dir**
   overrides this variable, including when passed an empty value (see
   [Extracting](#extracting)).
+
+- **BINATE_DICT_LIMIT**: The largest dictionary, or window, a stream compressed
+  with xz, lzma or zstd may declare, as **256M** or **1G**. A size is in bytes
+  or has **K**, **M** or **G** after it, of at least **1M**. **0** means no
+  limit. The default is **128M**. An invalid value makes **binate** exit with
+  an error before it starts. See [Reading archives](#reading-archives).
 
 - **HOME**: Paths under it are shown with **~**.
 

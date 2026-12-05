@@ -8,8 +8,10 @@ import (
 	stdtar "archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,6 +22,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"pxy.se/go/compress/lzo"
+	"pxy.se/go/compress/xz"
 	"pxy.se/go/compress/zstd"
 	"pxy.se/go/initrd"
 	"pxy.se/go/initrd/cpio"
@@ -618,8 +621,8 @@ func TestDetect(t *testing.T) {
 		{"nothing", nil, false},
 		{"garbage", []byte("garbage"), false},
 	} {
-		if got := Detect(bytes.NewReader(tc.data)); got != tc.want {
-			t.Errorf("%s: got %v", tc.name, got)
+		if got, err := Detect(bytes.NewReader(tc.data)); got != tc.want || err != nil {
+			t.Errorf("%s: got %v, %v", tc.name, got, err)
 		}
 	}
 }
@@ -667,4 +670,78 @@ func FuzzRead(f *testing.F) {
 		}
 		walk("")
 	})
+}
+
+// TestReadDictLimit checks that a compressed part declaring a dictionary,
+// or window, over the limit fails, saying how to raise it, as detecting
+// it does, and that one within the limit is read. zstd's frame
+// is of a single segment, whose window is its size.
+func TestReadDictLimit(t *testing.T) {
+	t.Cleanup(func() { archive.SetDictLimit(archive.DefaultDictLimit) })
+	data := strings.Repeat("binate ", 200000)
+	z := zstdOf(t, archiveOf(t, entry{cpio.Entry{Name: "a", Mode: 0o100644}, data}))
+	archive.SetDictLimit(1 << 20)
+	_, err := tryRead(t, bytes.NewReader(z))
+	if _, ok := errors.AsType[*archive.DictLimitError](err); !ok || !strings.HasSuffix(err.Error(), "compressed with a dictionary larger than the limit of 1M, which BINATE_DICT_LIMIT can raise") {
+		t.Errorf("got %v", err)
+	}
+	ok, err := Detect(bytes.NewReader(z))
+	if _, limited := errors.AsType[*archive.DictLimitError](err); ok || !limited {
+		t.Errorf("detected %v, %v", ok, err)
+	}
+	archive.SetDictLimit(8 << 20)
+	if got := contents(t, read(t, z), "a"); got != data {
+		t.Errorf("a holds %d bytes", len(got))
+	}
+}
+
+// TestDetectDictLimitLater checks that a header after zeros, of a stream
+// whose later block, which the header runs into, declares a dictionary
+// over the limit, fails detection with the limit's error, and within the
+// limit is detected.
+func TestDetectDictLimitLater(t *testing.T) {
+	t.Cleanup(func() { archive.SetDictLimit(archive.DefaultDictLimit) })
+	const block = 4096
+	data := append(make([]byte, block-50), archiveOf(t, entry{cpio.Entry{Name: "a", Mode: 0o100644}, "a"})...)
+	var b bytes.Buffer
+	w, err := xz.WriterConfig{DictCap: 64 << 10, BlockSize: block}.NewWriter(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	z := b.Bytes()
+	// Each block after the first declares 8 MiB, its header's checksum
+	// made again. A header is told by its checksum, past the stream's.
+	blocks := 0
+	for p := 12; p < len(z)-12; p++ {
+		size := (int(z[p]) + 1) * 4
+		if z[p] == 0 || p+size > len(z) || crc32.ChecksumIEEE(z[p:p+size-4]) != binary.LittleEndian.Uint32(z[p+size-4:]) {
+			continue
+		}
+		if blocks++; blocks > 1 {
+			// The filter's id and its properties' size, of no sizes before.
+			if z[p+1] != 0 || z[p+2] != 0x21 || z[p+3] != 1 {
+				t.Fatalf("block header % x", z[p:p+size])
+			}
+			z[p+4] = 22
+			binary.LittleEndian.PutUint32(z[p+size-4:], crc32.ChecksumIEEE(z[p:p+size-4]))
+		}
+		p += size - 1
+	}
+	if blocks < 2 {
+		t.Fatalf("%d blocks", blocks)
+	}
+	for _, limit := range []int64{1 << 20, 8 << 20} {
+		archive.SetDictLimit(limit)
+		ok, err := Detect(bytes.NewReader(z))
+		_, limited := errors.AsType[*archive.DictLimitError](err)
+		if limit == 1<<20 && (ok || !limited) || limit == 8<<20 && (!ok || err != nil) {
+			t.Errorf("limit %d: detected %v, %v", limit, ok, err)
+		}
+	}
 }

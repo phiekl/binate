@@ -167,6 +167,9 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **VISUAL**, **EDITOR**: The editor **e** runs.
 - **BINATE_EXTRACT_DIR**: Default extraction directory. **--extract-dir**
   overrides this variable, including when passed an empty value.
+- **BINATE_DICT_LIMIT**: The largest dictionary, or window, a stream compressed
+  with xz, lzma or zstd may declare, as **256M**, or **0** for no limit. The
+  default is **128M**.
 - **TMPDIR** sets the directory for temporary archive data. It defaults to
   **/tmp**.
 

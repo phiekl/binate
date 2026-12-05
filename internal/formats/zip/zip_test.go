@@ -818,8 +818,8 @@ func TestDetect(t *testing.T) {
 		{"PK", []byte("PK"), false},
 		{"empty", nil, false},
 	} {
-		if got := Detect(bytes.NewReader(tc.data)); got != tc.want {
-			t.Errorf("%s: %v", tc.name, got)
+		if got, err := Detect(bytes.NewReader(tc.data)); got != tc.want || err != nil {
+			t.Errorf("%s: %v, %v", tc.name, got, err)
 		}
 	}
 }
@@ -847,5 +847,50 @@ func TestReadEmptyZip64(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	if names, err := root.ReadDir(""); err != nil || len(names) != 0 {
 		t.Errorf("read %v, %v", names, err)
+	}
+}
+
+// TestReadDictLimit checks that a file compressed with xz, zstd or lzma,
+// of a dictionary, or window, over the limit is kept as damaged, saying
+// how to raise the limit, and that lzma's is of no more than the file's
+// size.
+func TestReadDictLimit(t *testing.T) {
+	t.Cleanup(func() { archive.SetDictLimit(archive.DefaultDictLimit) })
+	archive.SetDictLimit(1 << 20)
+	// Of more than 1M, and of a block of zstd's, which else writes a
+	// frame of a single segment, whose window is its size. Each writes a
+	// dictionary, or window, of 8 MiB.
+	big := strings.Repeat("binate ", 200000)
+	var buf bytes.Buffer
+	zw := stdzip.NewWriter(&buf)
+	zw.RegisterCompressor(93, func(w io.Writer) (io.WriteCloser, error) { return zstd.NewWriter(w) })
+	zw.RegisterCompressor(95, func(w io.Writer) (io.WriteCloser, error) { return &lazyXZ{w: w}, nil })
+	for name, method := range map[string]uint16{"zstd": 93, "xz": 95} {
+		w, err := zw.CreateHeader(&stdzip.FileHeader{Name: name, Method: method})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, big); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := "damaged: compressed with a dictionary larger than the limit of 1M, which BINATE_DICT_LIMIT can raise"
+	r := read(t, buf.Bytes())
+	for _, name := range []string{"zstd", "xz"} {
+		if _, err := r.Open(name, false); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	r = read(t, lzmaZip(t, "big", big, 5, crc32.ChecksumIEEE([]byte(big))))
+	if _, err := r.Open("big", false); err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("lzma: %v", err)
+	}
+	small := "binate"
+	r = read(t, lzmaZip(t, "small", small, 5, crc32.ChecksumIEEE([]byte(small))))
+	if got := contents(t, r, "small"); got != small {
+		t.Errorf("lzma of a small file: %q", got)
 	}
 }

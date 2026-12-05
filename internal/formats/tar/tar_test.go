@@ -22,6 +22,8 @@ import (
 
 	"golang.org/x/sys/unix"
 	"pxy.se/go/compress/bzip2"
+	"pxy.se/go/compress/lzma"
+	"pxy.se/go/compress/xz"
 	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/files"
@@ -1155,12 +1157,70 @@ func TestDetect(t *testing.T) {
 		}{name, data, true})
 	}
 	for _, tc := range cases {
-		if got := Detect(bytes.NewReader(tc.data)); got != tc.want {
-			t.Errorf("%s: %v", tc.name, got)
+		if got, err := Detect(bytes.NewReader(tc.data)); got != tc.want || err != nil {
+			t.Errorf("%s: %v, %v", tc.name, got, err)
 		}
 	}
 	if len(zst.Bytes()) <= 64<<10 {
 		t.Errorf("zstd's block of %d bytes, less than it's meant to be", len(zst.Bytes()))
+	}
+}
+
+// TestReadDictLimit checks that a stream of xz, lzma or zstd declaring a
+// dictionary, or window, over the limit fails, saying how to raise it,
+// as detecting it does, and that one within the limit, or of none, is
+// read.
+func TestReadDictLimit(t *testing.T) {
+	t.Cleanup(func() { archive.SetDictLimit(archive.DefaultDictLimit) })
+	// Of more than a block of zstd's, which else writes a frame of a
+	// single segment, whose window is its size.
+	data := strings.Repeat("binate ", 50000)
+	plain := tarOf(t, []stdtar.Header{{Name: "f", Typeflag: stdtar.TypeReg, Mode: 0o644}}, map[string]string{"f": data})
+	// Each writes a dictionary, or window, of 8 MiB.
+	writers := map[string]func(io.Writer) (io.WriteCloser, error){
+		"xz":   func(w io.Writer) (io.WriteCloser, error) { return xz.NewWriter(w) },
+		"lzma": func(w io.Writer) (io.WriteCloser, error) { return lzma.NewWriter(w) },
+		"zstd": func(w io.Writer) (io.WriteCloser, error) { return zstd.NewWriter(w) },
+	}
+	for name, newWriter := range writers {
+		var b bytes.Buffer
+		w, err := newWriter(&b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(plain); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for _, limit := range []int64{1 << 20, 8 << 20, 0} {
+			archive.SetDictLimit(limit)
+			blob, err := archive.NewBlob(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := Read(bytes.NewReader(b.Bytes()), blob, "a.tar", nil)
+			if limit == 1<<20 {
+				_, ok := errors.AsType[*archive.DictLimitError](err)
+				if !ok || err.Error() != "compressed with a dictionary larger than the limit of 1M, which BINATE_DICT_LIMIT can raise" {
+					t.Errorf("%s, limit %d: got %v", name, limit, err)
+				}
+				ok, err := Detect(bytes.NewReader(b.Bytes()))
+				if _, limited := errors.AsType[*archive.DictLimitError](err); ok || !limited {
+					t.Errorf("%s, limit %d: detected %v, %v", name, limit, ok, err)
+				}
+				_ = blob.Close()
+				continue
+			}
+			if err != nil {
+				t.Fatalf("%s, limit %d: %v", name, limit, err)
+			}
+			if got := contents(t, r, "f"); got != data {
+				t.Errorf("%s, limit %d: f holds %d bytes", name, limit, len(got))
+			}
+			_ = r.Close()
+		}
 	}
 }
 

@@ -306,7 +306,7 @@ func details(st *fatfs.Stat, name string) []stat.Detail {
 }
 
 // Detect reports whether r is a FAT file system, by its boot sector.
-func Detect(r io.Reader) bool {
+func Detect(r io.Reader) (bool, error) {
 	head, _ := io.ReadAll(io.LimitReader(r, 512))
-	return fatfs.Detect(head)
+	return fatfs.Detect(head), nil
 }

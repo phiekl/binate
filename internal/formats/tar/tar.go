@@ -29,9 +29,6 @@ import (
 	"golang.org/x/sys/unix"
 	"pxy.se/go/compress/bzip2"
 	"pxy.se/go/compress/lz4"
-	"pxy.se/go/compress/lzma"
-	"pxy.se/go/compress/xz"
-	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/formats/archive"
 )
@@ -54,16 +51,22 @@ func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archiv
 // Detect reports whether r is a tar archive, compressed with a format
 // read or not: whether it starts with a header once decompressed. Neither
 // an archive of nothing, which a disk image's zeros would be taken for,
-// nor anything else compressed, as a text file, is told.
-func Detect(r io.Reader) bool {
+// nor anything else compressed, as a text file, is told. Of a stream over
+// the dictionary limit (see archive.SetDictLimit), which can't be
+// decompressed to tell, it fails with a DictLimitError.
+func Detect(r io.Reader) (bool, error) {
 	z, _, err := decompress(bufio.NewReaderSize(r, blockSize))
-	if err != nil {
-		return false
+	if err == nil {
+		defer func() { _ = z.Close() }()
+		start := make([]byte, blockSize)
+		if _, err = io.ReadFull(z, start); err == nil {
+			return isHeader(start), nil
+		}
 	}
-	defer func() { _ = z.Close() }()
-	start := make([]byte, blockSize)
-	_, err = io.ReadFull(z, start)
-	return err == nil && isHeader(start)
+	if le, ok := errors.AsType[*archive.DictLimitError](err); ok {
+		return false, le
+	}
+	return false, nil
 }
 
 // magic are the starts of streams compressed by each format, as Linux
@@ -192,17 +195,14 @@ func decompress(r *bufio.Reader) (io.ReadCloser, string, error) {
 	case "bzip2":
 		return io.NopCloser(newBzip2Streams(r)), format, nil
 	case "xz":
-		z, err := xz.NewReader(r)
+		z, err := archive.NewXZReader(r)
 		return io.NopCloser(z), format, err
 	case "lzma":
-		z, err := lzma.NewReader(r)
+		z, err := archive.NewLZMAReader(r)
 		return io.NopCloser(z), format, err
 	case "zstd":
-		z, err := zstd.NewReader(r)
-		if err != nil {
-			return nil, "", err
-		}
-		return z.IOReadCloser(), format, nil
+		z, err := archive.NewZstdReader(r)
+		return z, format, err
 	case "lz4", "lz4's legacy format":
 		return io.NopCloser(lz4.NewReader(r)), format, nil
 	}

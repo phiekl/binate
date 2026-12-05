@@ -236,7 +236,7 @@ func TestGPT(t *testing.T) {
 			}
 			copy(data[1<<20:], "first")
 			copy(data[4<<20:], "second")
-			if !Detect(bytes.NewReader(data)) {
+			if ok, err := Detect(bytes.NewReader(data)); !ok || err != nil {
 				t.Error("not detected")
 			}
 			root := read(t, bytes.NewReader(data))
@@ -267,11 +267,11 @@ func TestNotDisk(t *testing.T) {
 		t.Errorf("zeros: %v", err)
 	}
 	for name, data := range map[string][]byte{"zeros": zeros, "no partitions": disktest.MBR(), "short": disktest.MBR("x")[:511]} {
-		if Detect(bytes.NewReader(data)) {
+		if ok, _ := Detect(bytes.NewReader(data)); ok {
 			t.Errorf("%s detected", name)
 		}
 	}
-	if !Detect(bytes.NewReader(disktest.MBR("x"))) {
+	if ok, err := Detect(bytes.NewReader(disktest.MBR("x"))); !ok || err != nil {
 		t.Error("MBR not detected")
 	}
 }
@@ -323,7 +323,7 @@ func TestBackupGPT(t *testing.T) {
 	}
 	copy(data[1<<20:], "first")
 	data[512+60] ^= 0xff
-	if !Detect(bytes.NewReader(data)) {
+	if ok, err := Detect(bytes.NewReader(data)); !ok || err != nil {
 		t.Error("not detected")
 	}
 	root := read(t, bytes.NewReader(data))

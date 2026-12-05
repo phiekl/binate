@@ -117,8 +117,10 @@ waits for it.
   format probe is capped at 16 MiB, and pipe reads replay the buffered prefix. A
   skippable zstd frame or zeros past the cap give the cap's error, as an
   initrd's padding could be longer. Read errors, including ones during gzip
-  detection, are propagated. The options `-g`, `--cached` and `-C` are refused
-  with a hint to use `agitate`.
+  detection, are propagated. An xz stream of tar or of text over the
+  dictionary limit fails detection with the limit's error. Within the limit
+  the tar is detected and the text rejected. The options `-g`, `--cached` and
+  `-C` are refused with a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -427,6 +429,11 @@ waits for it.
   with the copy, while files stored after it are kept. Scratch space written
   while another is, or after a file is stored, fails rather than overwriting
   it, as does copying the archive after a file is stored.
+
+  `BINATE_DICT_LIMIT` takes 0 or a size of at least 1M, in bytes or with
+  K, M or G, and rejects smaller sizes, negative and fractional ones, other
+  suffixes, spaces and sizes that overflow. Limits print in the largest unit
+  that divides them.
 - **formats/cpio:** An initrd of an uncompressed early microcode archive and a
   main archive, uncompressed or compressed with gzip, zstd or lzo, reads as the
   tree of both, the later replacing a file of the earlier. Hard links count
@@ -449,6 +456,12 @@ waits for it.
   and compressed ones, but not a tar archive of a file named as a cpio header's
   start, gzipped text, a magic alone or zeros. Fuzzing checks that inputs are
   detected and read or rejected without a panic, and walks each tree that reads.
+
+  A zstd part whose window, the size of its single segment, is over the
+  dictionary limit fails, saying how to raise it, and detecting it fails with
+  the same error. Within the limit it reads. Detection also fails with that
+  error for an xz part whose header, after zeros, runs into a later block
+  declaring a dictionary over the limit, and within the limit tells it.
 
   Archive selection builds the tree from selected entries in archive order.
   Missing parent directories are created without recorded modes, owners or
@@ -533,6 +546,11 @@ waits for it.
   checksums (including a recorded checksum of zero) and malformed lzma
   headers remain visible as errors while other entries load.
 
+  An entry compressed with xz, zstd or lzma whose dictionary or window is
+  over the limit shows the error, saying how to raise it. An lzma entry's
+  dictionary counts only up to the entry's size, so a small file reads under
+  the same limit.
+
   Entry tests cover default modes and omitted metadata for Windows entries,
   replacing earlier entries while preserving directories, replacing symlinks
   with directories when a member is beneath them, and skipping empty link
@@ -590,8 +608,11 @@ waits for it.
   and the last path. Fuzzing uses the compressed fixtures and exercises
   each entry in archives that open.
 
-  A tar archive split into 32 bzip2 streams reads in one decoder's buffer,
-  allocating under 32 MB in all.
+  A tar archive compressed with xz, lzma or zstd whose dictionary or window
+  is over the limit fails, saying how to raise it, and detecting it fails with
+  the same error. It reads within a higher limit or with none. A tar archive
+  split into 32 bzip2 streams reads in one decoder's buffer, allocating under
+  32 MB in all.
 - **tree:** hiding identical entries, expansion of all directories or just the
   selected subtree, collapsing the selected subtree or the one holding a file,
   the selection returning once shown again, paging, difference jumps (stops,

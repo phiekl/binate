@@ -297,8 +297,8 @@ func TestDetect(t *testing.T) {
 		{"cpio", []byte("070701" + strings.Repeat("0", 104) + "TRAILER!!!\x00"), false},
 		{"empty", nil, false},
 	} {
-		if got := Detect(bytes.NewReader(tc.data)); got != tc.want {
-			t.Errorf("%s: got %v", tc.name, got)
+		if got, err := Detect(bytes.NewReader(tc.data)); got != tc.want || err != nil {
+			t.Errorf("%s: got %v, %v", tc.name, got, err)
 		}
 	}
 }

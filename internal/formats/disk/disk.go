@@ -111,7 +111,7 @@ const detectLimit = 512
 // Detect reports whether r is a disk image, by its first sector: a
 // protective MBR, of a GPT that may be read from its backup where the
 // primary is corrupt, or an MBR with partitions.
-func Detect(r io.Reader) bool {
+func Detect(r io.Reader) (bool, error) {
 	head, _ := io.ReadAll(io.LimitReader(r, detectLimit))
-	return diskpart.Detect(head) != ""
+	return diskpart.Detect(head) != "", nil
 }

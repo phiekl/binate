@@ -74,9 +74,10 @@ func readSet(r io.Reader, blob *os.File, name string, p *archive.Progress, set *
 		return nil, errors.New("empty, not a cpio archive")
 	}
 	// Linux stops at an odc archive, never reading it or what follows.
-	i, err := initrd.ReadWith(context.Background(), ra, size, func() (initrd.Temp, error) { return root.Scratch(), nil }, initrd.Options{StopAtODC: true})
+	opts := initrd.Options{StopAtODC: true, MaxWindow: archive.MaxWindow()}
+	i, err := initrd.ReadWith(context.Background(), ra, size, func() (initrd.Temp, error) { return root.Scratch(), nil }, opts)
 	if err != nil {
-		return nil, err
+		return nil, archive.DictLimitErr(err)
 	}
 	archives := i.Archives()
 	if i.StoppedAtODC {
@@ -228,31 +229,37 @@ const zeroLimit = 1 << 16
 
 // Detect reports whether r is an initrd, by its start: after zeros, as
 // Linux skips them, a cpio header, of a format of cpio's, or a stream of
-// a compression of initrds' that starts so once decompressed.
-func Detect(r io.Reader) bool {
+// a compression of initrds' that starts so once decompressed. Of a
+// stream over the dictionary limit (see archive.SetDictLimit), which
+// can't be decompressed to tell, it fails with a DictLimitError.
+func Detect(r io.Reader) (bool, error) {
 	br := bufio.NewReader(r)
 	if err := skipZeros(br, -1); err != nil {
-		return false
+		return false, nil
 	}
 	start, _ := br.Peek(maxHeader)
 	if isHeader(start) {
-		return true
+		return true, nil
 	}
 	compression, _, err := initrd.Identify(bytes.NewReader(start), int64(len(start)), 0)
 	if err != nil || compression == "" || compression == "cpio" {
-		return false
+		return false, nil
 	}
-	z, err := initrd.NewReader(br, compression)
-	if err != nil {
-		return false
+	z, err := initrd.NewReaderWith(br, compression, initrd.Options{MaxWindow: archive.MaxWindow()})
+	if err == nil {
+		defer func() { _ = z.Close() }()
+		zr := bufio.NewReader(z)
+		if err = skipZeros(zr, zeroLimit); err == nil {
+			// Of less than maxHeader, an odc header may still be whole.
+			if start, err = zr.Peek(maxHeader); isHeader(start) {
+				return true, nil
+			}
+		}
 	}
-	defer func() { _ = z.Close() }()
-	zr := bufio.NewReader(z)
-	if err := skipZeros(zr, zeroLimit); err != nil {
-		return false
+	if le, ok := errors.AsType[*archive.DictLimitError](archive.DictLimitErr(err)); ok {
+		return false, le
 	}
-	start, _ = zr.Peek(maxHeader)
-	return isHeader(start)
+	return false, nil
 }
 
 // skipZeros discards the zeros r starts with, of no more than limit unless

@@ -29,8 +29,6 @@ import (
 	"golang.org/x/text/encoding/charmap"
 	"pxy.se/go/compress/bzip2"
 	"pxy.se/go/compress/lzma"
-	"pxy.se/go/compress/xz"
-	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/formats/archive"
 )
@@ -75,16 +73,16 @@ func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archiv
 // marker of an archive split into one part, or, of nothing, the end of its
 // directory, or that of zip64. An archive after something else, as a
 // program extracting it, isn't told.
-func Detect(r io.Reader) bool {
+func Detect(r io.Reader) (bool, error) {
 	start := make([]byte, 4)
 	if _, err := io.ReadFull(r, start); err != nil {
-		return false
+		return false, nil
 	}
 	switch string(start) {
 	case "PK\x03\x04", "PK\x07\x08", "PK\x05\x06", "PK\x06\x06":
-		return true
+		return true, nil
 	}
-	return false
+	return false, nil
 }
 
 // withoutDotDot returns name without its ".." parts, as unzip drops
@@ -116,7 +114,7 @@ var decompressors = map[uint16]stdzip.Decompressor{
 	93: zstdDecompressor,
 	20: zstdDecompressor,
 	95: func(r io.Reader) io.ReadCloser {
-		z, err := xz.NewReader(r)
+		z, err := archive.NewXZReader(r)
 		if err != nil {
 			return errReader{err}
 		}
@@ -125,11 +123,11 @@ var decompressors = map[uint16]stdzip.Decompressor{
 }
 
 func zstdDecompressor(r io.Reader) io.ReadCloser {
-	z, err := zstd.NewReader(r)
+	z, err := archive.NewZstdReader(r)
 	if err != nil {
 		return errReader{err}
 	}
-	return z.IOReadCloser()
+	return z
 }
 
 // methods name the compression methods not read, for the error.
@@ -276,13 +274,16 @@ func openLZMA(zf *stdzip.File) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("lzma properties of %d bytes, not 5", n)
 	}
 	// The classic header, of the properties and the size, which also
-	// bounds the dictionary however large the properties make it. The
-	// stream may end with an end marker anyway.
+	// bounds the dictionary however large the properties make it, and so
+	// it's given no larger, for the limit to be of what's used. The stream
+	// may end with an end marker anyway.
 	classic := make([]byte, lzma.HeaderLen)
 	copy(classic, h[4:])
+	if uint64(binary.LittleEndian.Uint32(classic[1:])) > zf.UncompressedSize64 {
+		binary.LittleEndian.PutUint32(classic[1:], uint32(zf.UncompressedSize64))
+	}
 	binary.LittleEndian.PutUint64(classic[5:], zf.UncompressedSize64)
-	c := lzma.ReaderConfig{DictCap: lzma.MaxDictCap}
-	r, err := c.NewReader(io.MultiReader(bytes.NewReader(classic), raw))
+	r, err := archive.NewLZMAReader(io.MultiReader(bytes.NewReader(classic), raw))
 	if err != nil {
 		return nil, err
 	}

@@ -422,8 +422,8 @@ func TestDetect(t *testing.T) {
 		{"zeros", make([]byte, 4096), false},
 		{"zip", zipped.Bytes(), false},
 	} {
-		if got := Detect(bytes.NewReader(tc.data)); got != tc.want {
-			t.Errorf("%s: got %v", tc.name, got)
+		if got, err := Detect(bytes.NewReader(tc.data)); got != tc.want || err != nil {
+			t.Errorf("%s: got %v, %v", tc.name, got, err)
 		}
 	}
 }

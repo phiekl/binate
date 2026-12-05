@@ -26,6 +26,7 @@ import (
 
 	llsyscall "github.com/landlock-lsm/go-landlock/landlock/syscall"
 	"golang.org/x/sys/unix"
+	"pxy.se/go/compress/xz"
 
 	"pxy.se/go/binate/internal/app"
 	"pxy.se/go/binate/internal/args"
@@ -444,6 +445,27 @@ func TestDetectFormat(t *testing.T) {
 	// still be one.
 	if got, err := detectFormat(func() io.Reader { return io.LimitReader(zeros{}, 20<<20) }); got != "" || err != errDetectLimit {
 		t.Errorf("zeros past the limit: %q, %v", got, err)
+	}
+	// A stream over the dictionary limit is told as no format's, as none
+	// can tell, with the limit's error. xz writes a dictionary of 8 MiB.
+	t.Cleanup(func() { archive.SetDictLimit(archive.DefaultDictLimit) })
+	newXZ := func(w io.Writer) (io.WriteCloser, error) { return xz.NewWriter(w) }
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"xz", compressed(t, tarOf(t, dir, nil), newXZ), "tar"},
+		{"xz of text", compressed(t, []byte("hello\n"), newXZ), ""},
+	} {
+		for _, limit := range []int64{1 << 20, 8 << 20} {
+			archive.SetDictLimit(limit)
+			got, err := detectFormat(func() io.Reader { return bytes.NewReader(tc.data) })
+			_, limited := errors.AsType[*archive.DictLimitError](err)
+			if limit == 1<<20 && (got != "" || !limited) || limit == 8<<20 && (got != tc.want || limited) {
+				t.Errorf("%s, limit %d: %q, %v", tc.name, limit, got, err)
+			}
+		}
 	}
 }
 

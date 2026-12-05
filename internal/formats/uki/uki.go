@@ -113,10 +113,10 @@ const detectLimit = 1 << 20
 
 // Detect reports whether r is a UKI, by its start: a PE image of a .linux
 // section, or a systemd-addon.
-func Detect(r io.Reader) bool {
+func Detect(r io.Reader) (bool, error) {
 	// Of what was read, as of an image shorter than the limit. The COFF
 	// symbol table, which may lie past it, isn't read.
 	start, _ := io.ReadAll(io.LimitReader(r, detectLimit))
 	_, err := gouki.Load(bytes.NewReader(start), int64(len(start)), "")
-	return err == nil
+	return err == nil, nil
 }

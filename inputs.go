@@ -115,7 +115,9 @@ func orList(names []string) string {
 // tells it (see archive.Format.Detect), for an archive given as imaginate
 // takes one, without its format, reading no more than archive.DetectLimit
 // of it. An error reading the archive itself, as formats only tell whether
-// it is theirs, is given rather than its start told as no format's.
+// it is theirs, is given rather than its start told as no format's, and
+// then that of a format that couldn't tell, as of a stream over the
+// dictionary limit.
 func detectFormat(start func() io.Reader) (string, error) {
 	var readErr error
 	open := func() io.Reader {
@@ -128,13 +130,21 @@ func detectFormat(start func() io.Reader) (string, error) {
 		return "", errors.New("empty, not an archive")
 	}
 	names := archiveBackends()
+	var detectErr error
 	for _, name := range names {
-		if archiveFormats[name].Detect(open()) {
+		ok, err := archiveFormats[name].Detect(open())
+		if ok {
 			return name, nil
+		}
+		if detectErr == nil {
+			detectErr = err
 		}
 	}
 	if readErr != nil {
 		return "", readErr
+	}
+	if detectErr != nil {
+		return "", detectErr
 	}
 	return "", &notArchiveError{formats: names}
 }
