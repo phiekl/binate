@@ -2,15 +2,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Command gen makes the screenshots in doc/screenshots. It runs binate in
-// a pseudo-terminal, types keys into it, and draws the screen as a PNG.
+// Command gen makes the screenshots in doc/screenshots. It runs
+// binate in a pseudo-terminal, types keys into it, and records the screens.
 //
 //	go run . -binate ../../../build/binate -linux ~/src/linux -out ..
 //
 // The trees compared are made in a temporary directory, from parts of
-// /usr/share and made-up files, and binate runs as root of a user
-// namespace so that they show as owned by root. The git screenshot
-// compares v7.1 and v7.2 of a clone of Linux.
+// /usr/share and made-up files, then packed into tar archives with root
+// ownership. The git screenshot compares v7.1 and v7.2 of a clone of Linux.
 package main
 
 import (
@@ -27,15 +26,21 @@ import (
 
 const cols, rows = 114, 35
 
-// scene is one screenshot: binate run with args in dir, the keys typed,
-// and the texts the screen must show before it is taken.
+// scene is one screenshot or loop, named with its output extension.
 type scene struct {
-	name   string
-	dir    string
-	home   string
-	root   bool
-	args   []string
-	keys   []string
+	name  string
+	dir   string
+	home  string
+	rows  int
+	args  []string
+	setup string
+	steps []step
+}
+
+// step types keys, waits for the expected text, and holds the resulting frame.
+type step struct {
+	keys   string
+	hold   time.Duration
 	expect []string
 }
 
@@ -82,31 +87,90 @@ func generate(binate, linux, out string) error {
 		return err
 	}
 	log.printf("made the trees, of %d entries each", n)
+	for _, name := range []string{"rootfs.1", "rootfs.2"} {
+		if err := packRootfs(fx, name); err != nil {
+			return err
+		}
+	}
+	log.printf("making the GPT disk images")
+	if err := makeBootDisk(fx, "boot-1", "1"); err != nil {
+		return err
+	}
+	if err := makeBootDisk(fx, "boot-2", "2"); err != nil {
+		return err
+	}
 
-	rootfs := func(name string, keys []string, expect ...string) scene {
-		return scene{name: name, dir: fx, home: fx, root: true,
-			args: []string{"rootfs.1", "rootfs.2"}, keys: keys, expect: expect}
+	rootfs := func(name, setup string, steps ...step) scene {
+		return scene{name: name, dir: fx, home: fx,
+			args: []string{"tar:rootfs.1.tar", "tar:rootfs.2.tar"}, setup: setup, steps: steps}
 	}
 	// sshd_config is the 9th entry of the tree, which shows only the
 	// differences.
-	toSshdConfig := repeat("j", 8)
+	toSshdConfig := strings.Repeat("j", 8)
+	const owner = "root:root (0:0)"
+
+	const stockholm = "^Stockholm$"
+	stockholmResult := []string{"filter (all): ^Stockho", "Gothenburg", owner}
+	filter := []step{
+		{hold: 3200 * time.Millisecond, expect: stockholmResult},
+		{keys: "\x1b", hold: 950 * time.Millisecond},
+		{keys: "F", hold: 650 * time.Millisecond},
+	}
+	for _, k := range stockholm {
+		filter = append(filter, step{keys: string(k), hold: 110 * time.Millisecond})
+	}
+	filter = append(filter, step{keys: "\r", hold: 800 * time.Millisecond, expect: stockholmResult})
+
 	scenes := []scene{
-		rootfs("tree", toSshdConfig, "~/rootfs.1/etc/ssh/sshd_config", "0:0"),
-		rootfs("diff", concat(toSshdConfig, []string{"\r"}), "(viewing) rootfs.1/etc/ssh/sshd_config"),
-		rootfs("filter", concat([]string{"F"}, chars("^Stockho"), []string{"\r"}), "filter (all): ^Stockho"),
+		rootfs("tree.gif", toSshdConfig,
+			step{hold: 3500 * time.Millisecond, expect: []string{"etc/ssh/sshd_config", "PermitRootLogin", owner}},
+			step{keys: "N", hold: 1600 * time.Millisecond, expect: []string{"etc/ssh/ssh_host_ed25519.key", owner}},
+			step{keys: "N", hold: 1600 * time.Millisecond, expect: []string{"etc/ssh/moduli", owner}},
+		),
+		rootfs("diff.png", toSshdConfig+"\r",
+			step{expect: []string{"(viewing) rootfs.1.tar:etc/ssh/sshd_config", "PasswordAuthentication", owner}},
+		),
+		rootfs("filter.gif", "F"+stockholm+"\r", filter...),
 		{
-			name: "git", dir: linux, home: filepath.Dir(linux),
+			name: "git.gif", dir: linux, home: filepath.Dir(linux),
 			args: []string{"-g", "v7.1", "v7.2"},
-			// Search for the file, then scroll it to near the top.
-			keys: concat([]string{"/"}, chars("^aes-spe-glue"), []string{"\r"},
-				repeat("j", 10), repeat("k", 11), []string{"j"}),
-			expect: []string{"v7.1:arch/powerpc/crypto/aes-spe-glue.c", "committed"},
+			// Search for the file, then scroll it near the top of the list.
+			setup: "/^aes-spe-glue\r\x1b" + strings.Repeat("j", 10) + strings.Repeat("k", 11) + "j",
+			steps: []step{
+				{hold: 3 * time.Second, expect: []string{"v7.1:arch/powerpc/crypto/aes-spe-glue.c", "committed"}},
+				{keys: "a", hold: 1500 * time.Millisecond, expect: []string{"Commit message"}},
+				{keys: "m", hold: 1400 * time.Millisecond, expect: []string{"Select side's commit to show"}},
+				{keys: "l", hold: 4 * time.Second, expect: []string{"Author:", "Replace min_t()"}},
+				// Esc returns to the side picker, then to Actions.
+				{keys: "\x1b\x1b", hold: 800 * time.Millisecond, expect: []string{"Commit stat"}},
+				{keys: "sl", hold: 3300 * time.Millisecond, expect: []string{"1 file changed, 5 insertions(+), 4 deletions(-)"}},
+				{keys: "\x1b\x1b", hold: 800 * time.Millisecond, expect: []string{"Commit diff"}},
+				{keys: "dl", hold: 3300 * time.Millisecond, expect: []string{"b2b24a9", "aes-spe-glue.c", "items total", "#include <linux/minmax.h>"}},
+				{keys: "\rw", hold: 4300 * time.Millisecond, expect: []string{"min_t(unsigned int", "min(nbytes, MAX_BYTES)"}},
+			},
+		},
+		{
+			name: "archives.gif", dir: fx, home: fx,
+			// A shorter terminal leaves out previews of the binary images.
+			rows:  24,
+			args:  []string{"disk:boot-1.img", "disk:boot-2.img"},
+			setup: "*",
+			steps: []step{
+				{hold: 2700 * time.Millisecond, expect: []string{"p1  EFI System", "p2  Linux root (x86-64)"}},
+				{keys: "o", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
+				{keys: "ojj", hold: 2500 * time.Millisecond, expect: []string{"boot-1.img:p1", "EFI/Linux/demo.efi"}},
+				{keys: "o", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
+				{keys: "o*jj", hold: 2700 * time.Millisecond, expect: []string{"stub", "demo.efi:02.initrd"}},
+				{keys: "o", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
+				{keys: "oj", hold: 3 * time.Second, expect: []string{"etc/initrd-release", "0:0"}},
+				{keys: "\r", hold: 3500 * time.Millisecond, expect: []string{"VERSION_ID=1", "VERSION_ID=2"}},
+			},
 		},
 	}
 	for i, sc := range scenes {
 		slog := log.with(sc.name + ": ")
 		slog.printf("taking screenshot %d of %d", i+1, len(scenes))
-		if err := shoot(rd, binate, sc, filepath.Join(out, sc.name+".png"), slog); err != nil {
+		if err := shoot(rd, binate, sc, filepath.Join(out, sc.name), slog); err != nil {
 			return fmt.Errorf("%s: %w", sc.name, err)
 		}
 	}
@@ -119,12 +183,14 @@ func shoot(rd *renderer, binate string, sc scene, path string, log *logger) erro
 	if tz, ok := os.LookupEnv("TZ"); ok {
 		env = append(env, "TZ="+tz)
 	}
-	how := ""
-	if sc.root {
-		how = " as root of a user namespace"
+	log.printf("running binate %s in %s", strings.Join(sc.args, " "), sc.dir)
+	opts := options{dir: sc.dir, env: env, log: log}
+	argv := append([]string{binate}, sc.args...)
+	height := rows
+	if sc.rows > 0 {
+		height = sc.rows
 	}
-	log.printf("running binate %s in %s%s", strings.Join(sc.args, " "), sc.dir, how)
-	s, err := start(cols, rows, options{dir: sc.dir, env: env, root: sc.root, log: log}, append([]string{binate}, sc.args...)...)
+	s, err := start(cols, height, opts, argv...)
 	if err != nil {
 		return err
 	}
@@ -135,24 +201,34 @@ func shoot(rd *renderer, binate string, sc scene, path string, log *logger) erro
 	}
 	log.printf("scanned in %.1fs", time.Since(t).Seconds())
 	s.settle(time.Second)
-	t = time.Now()
-	if err := s.typeKeys(sc.keys); err != nil {
+	if err := s.typeKeys(sc.setup); err != nil {
 		return err
 	}
-	log.printf("typed %d keys in %.1fs", len(sc.keys), time.Since(t).Seconds())
-	if err := s.waitFor(30*time.Second, sc.expect...); err != nil {
-		return err
+	var frames []frame
+	for i, step := range sc.steps {
+		if err := s.typeKeys(step.keys); err != nil {
+			return fmt.Errorf("frame %d: %w", i+1, err)
+		}
+		if err := s.waitFor(30*time.Second, step.expect...); err != nil {
+			return fmt.Errorf("frame %d: %w", i+1, err)
+		}
+		s.settle(200 * time.Millisecond)
+		s.mu.Lock()
+		img := rd.render(s.vt)
+		s.mu.Unlock()
+		frames = append(frames, frame{img: img, hold: step.hold})
 	}
-	s.settle(time.Second)
 
-	s.mu.Lock()
-	img := rd.render(s.vt)
-	s.mu.Unlock()
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	if err := png.Encode(f, img); err != nil {
+	if filepath.Ext(path) == ".png" {
+		err = png.Encode(f, frames[0].img)
+	} else {
+		err = encodeLoop(f, frames)
+	}
+	if err != nil {
 		f.Close()
 		return err
 	}
@@ -173,24 +249,4 @@ func countEntries(dir string) (int, error) {
 		return err
 	})
 	return n - 1, err
-}
-
-func repeat(key string, n int) []string {
-	keys := make([]string, n)
-	for i := range keys {
-		keys[i] = key
-	}
-	return keys
-}
-
-func chars(s string) []string {
-	return strings.Split(s, "")
-}
-
-func concat(lists ...[]string) []string {
-	var all []string
-	for _, l := range lists {
-		all = append(all, l...)
-	}
-	return all
 }

@@ -210,6 +210,13 @@ func setTime(path, when string) error {
 	return unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW)
 }
 
+// packRootfs records root ownership in the archive's metadata.
+func packRootfs(dir, name string) error {
+	return run("tar", "--format=posix", "--pax-option=delete=atime,delete=ctime",
+		"--owner=root:0", "--group=root:0", "-cf", filepath.Join(dir, name+".tar"),
+		"-C", filepath.Join(dir, name), ".")
+}
+
 func run(argv ...string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stderr = os.Stderr

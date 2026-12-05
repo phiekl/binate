@@ -31,10 +31,9 @@ type session struct {
 
 // options are how a program is started.
 type options struct {
-	dir  string
-	env  []string // the whole environment
-	root bool     // run as root of a user namespace
-	log  *logger
+	dir string
+	env []string // the whole environment
+	log *logger
 }
 
 // start runs argv in a new pseudo-terminal of cols × rows.
@@ -67,13 +66,6 @@ func start(cols, rows int, o options, argv ...string) (*session, error) {
 	cmd.Env = o.env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	if o.root {
-		// Files owned by the caller show as owned by root, as on a real
-		// root file system.
-		cmd.SysProcAttr.Cloneflags = syscall.CLONE_NEWUSER
-		cmd.SysProcAttr.UidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}}
-		cmd.SysProcAttr.GidMappings = []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}}
-	}
 	if err := cmd.Start(); err != nil {
 		master.Close()
 		return nil, fmt.Errorf("starting %s: %w", argv[0], err)
@@ -140,12 +132,12 @@ func (s *session) waitFor(timeout time.Duration, texts ...string) error {
 // settle before the next. Each key must change the screen. Keys typed
 // ahead while binate is busy would be handled together, and it would
 // scroll only once, for the last.
-func (s *session) typeKeys(keys []string) error {
-	for _, k := range keys {
+func (s *session) typeKeys(keys string) error {
+	for _, key := range keys {
 		s.mu.Lock()
 		before := s.vt.text()
 		s.mu.Unlock()
-		if _, err := s.master.Write([]byte(k)); err != nil {
+		if _, err := s.master.Write([]byte(string(key))); err != nil {
 			return err
 		}
 		t := time.Now()
@@ -156,12 +148,12 @@ func (s *session) typeKeys(keys []string) error {
 			s.mu.Unlock()
 			if now != before {
 				if d := time.Since(t); d > time.Second {
-					s.log.printf("binate took %.1fs to handle the key %q", d.Seconds(), k)
+					s.log.printf("binate took %.1fs to handle the key %q", d.Seconds(), key)
 				}
 				break
 			}
 			if time.Now().After(deadline) {
-				return fmt.Errorf("the key %q didn't change the screen:\n%s", k, now)
+				return fmt.Errorf("the key %q didn't change the screen:\n%s", key, now)
 			}
 			time.Sleep(20 * time.Millisecond)
 		}

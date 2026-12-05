@@ -31,9 +31,9 @@ their contents, symlinks by their targets, block and character devices by their
 major and minor numbers, and FIFOs and sockets by their type. Symlinks in the
 trees are never followed, and special files in them are never opened.
 
-<img src="doc/screenshots/tree.png"
-     alt="binate comparing two directory trees with a preview of changes to
-          sshd_config and file metadata"
+<img src="doc/screenshots/tree.gif"
+     alt="binate jumps between differences in two directory trees and shows
+          the sshd_config preview, a file mode change, and an added file"
      width="800">
 
 Panels under each side show the selected entry's details and highlight
@@ -56,9 +56,9 @@ Jump between differences, hide identical entries, or filter and search entry
 names using regular expressions or literal text. Filtering covers the whole
 tree.
 
-<img src="doc/screenshots/filter.png"
-     alt="binate filtering both directory trees to Stockholm, highlighting a
-          file type difference"
+<img src="doc/screenshots/filter.gif"
+     alt="binate filters both directory trees by name and shows that
+          Stockholm changed from a file to a symbolic link"
      width="800">
 
 ### Native git object reader
@@ -86,9 +86,9 @@ exactly what it changed. There, the panels again show each entry's last commit.
 Repeating this follows a file back through its history, one change at a time.
 `Esc` goes back a step.
 
-<img src="doc/screenshots/git.png"
-     alt="binate comparing Linux git revisions with a file diff preview and each
-          file's last commit details"
+<img src="doc/screenshots/git.gif"
+     alt="binate compares Linux revisions, then shows a file's last commit
+          message, change counts, before-and-after trees, and line diff"
      width="800">
 
 ### Archives, initrds and images
@@ -123,6 +123,12 @@ Press `o` on a directory or an archive to open it as a comparison of its own,
 on either side or both, and `Esc` to go back. An archive inside an archive opens
 the same way, and a release tarball's versioned top directory can be compared
 with the other release's directly.
+
+<img src="doc/screenshots/archives.gif"
+     alt="binate opens the EFI System Partition in two GPT disk images,
+          opens each unified kernel image and its initrd, and shows the
+          change to initrd-release"
+     width="800">
 
 Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to enable extraction. Press `x`
 in the tree or choose **Extract** from the Actions popup (`a`) to copy entries

@@ -95,8 +95,8 @@ fuzz:
 vet:
 	go vet $(GOTAGS) ./...
 
-# The screenshots in doc/screenshots, of which one compares two tags of the
-# Linux clone LINUX.
+# The screenshots in doc/screenshots, including a comparison of two tags
+# in the Linux clone LINUX.
 screenshots:
 	@test -n "$(LINUX)" || { echo 'error: set LINUX to a clone of Linux' >&2; exit 1; }
 	$(MAKE) build
