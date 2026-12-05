@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"golang.org/x/sys/unix"
+	"pxy.se/go/compress/lzo"
+	"pxy.se/go/compress/zstd"
 	"pxy.se/go/initrd"
 	"pxy.se/go/initrd/cpio"
-	"pxy.se/go/initrd/lzo"
 
 	"pxy.se/go/binate/internal/formats/archive"
 )

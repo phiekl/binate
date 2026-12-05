@@ -12,7 +12,6 @@ package zip
 import (
 	stdzip "archive/zip"
 	"bytes"
-	"compress/bzip2"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -26,11 +25,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/klauspost/compress/zstd"
-	"github.com/ulikunitz/xz"
-	"github.com/ulikunitz/xz/lzma"
 	"golang.org/x/sys/unix"
 	"golang.org/x/text/encoding/charmap"
+	"pxy.se/go/compress/bzip2"
+	"pxy.se/go/compress/lzma"
+	"pxy.se/go/compress/xz"
+	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/formats/archive"
 )

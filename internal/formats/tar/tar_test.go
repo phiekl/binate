@@ -13,14 +13,16 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"golang.org/x/sys/unix"
+	"pxy.se/go/compress/bzip2"
+	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/files"
 	"pxy.se/go/binate/internal/formats/archive"
@@ -1159,5 +1161,41 @@ func TestDetect(t *testing.T) {
 	}
 	if len(zst.Bytes()) <= 64<<10 {
 		t.Errorf("zstd's block of %d bytes, less than it's meant to be", len(zst.Bytes()))
+	}
+}
+
+// TestReadBzip2Streams checks that a tar archive split into many bzip2
+// streams reads in one decoder's buffer, of 3.6 MB, not one each.
+func TestReadBzip2Streams(t *testing.T) {
+	data := strings.Repeat("binate ", 10000)
+	plain := tarOf(t, []stdtar.Header{{Name: "f", Typeflag: stdtar.TypeReg, Mode: 0o644}}, map[string]string{"f": data})
+	const streams = 32
+	var b bytes.Buffer
+	for chunk := range slices.Chunk(plain, len(plain)/streams+1) {
+		w := bzip2.NewWriter(&b)
+		if _, err := w.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	r, err := Read(bytes.NewReader(b.Bytes()), blob, "a.tar.bz2", nil)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if got := contents(t, r, "f"); got != data {
+		t.Errorf("f holds %d bytes", len(got))
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 32<<20 {
+		t.Errorf("allocated %d MB reading %d streams", n>>20, streams)
 	}
 }

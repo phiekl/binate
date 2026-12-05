@@ -301,14 +301,13 @@ footer date defaults to the last commit date of its Markdown source. Set
 
 binate has no TUI library: the terminal layer is written on `golang.org/x/term`
 and `golang.org/x/sys`. `go-landlock` provides the sandbox. For archive
-decompression, binate uses `ulikunitz/xz` for xz and lzma, `klauspost/compress`
-for zstd, `pierrec/lz4` for lz4 and Go's standard library for deflate, gzip and
-bzip2. binate uses `pxy.se/go/initrd` to read initrds, including archives
-compressed with lzo, `pxy.se/go/uki` to read UKIs, `pxy.se/go/erofs` to
-read EROFS images, `pxy.se/go/fatfs` to read FAT file systems and
-`pxy.se/go/diskpart` to read partition tables. The line diff is Go's
-`internal/diff`, changed to return line operations (BSD-3-Clause, see
-[LICENSES](LICENSES)).
+decompression, binate uses `pxy.se/go/compress` for bzip2, xz, lzma, zstd and
+lz4, and Go's standard library for deflate and gzip. binate uses
+`pxy.se/go/initrd` to read initrds, including archives compressed with lzo,
+`pxy.se/go/uki` to read UKIs, `pxy.se/go/erofs` to read EROFS images,
+`pxy.se/go/fatfs` to read FAT file systems and `pxy.se/go/diskpart` to read
+partition tables. The line diff is Go's `internal/diff`, changed to return line
+operations (BSD-3-Clause, see [LICENSES](LICENSES)).
 
 See [doc/CONTRIBUTING.md](doc/CONTRIBUTING.md) for conventions and
 [doc/testing.md](doc/testing.md) for what the tests cover.

@@ -589,6 +589,9 @@ waits for it.
   back as zeros. Progress counts input bytes before decompression, entries
   and the last path. Fuzzing uses the compressed fixtures and exercises
   each entry in archives that open.
+
+  A tar archive split into 32 bzip2 streams reads in one decoder's buffer,
+  allocating under 32 MB in all.
 - **tree:** hiding identical entries, expansion of all directories or just the
   selected subtree, collapsing the selected subtree or the one holding a file,
   the selection returning once shown again, paging, difference jumps (stops,

@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
-	"github.com/pierrec/lz4/v4"
-	"github.com/ulikunitz/xz"
-	"github.com/ulikunitz/xz/lzma"
 	"golang.org/x/sys/unix"
+	"pxy.se/go/compress/lz4"
+	"pxy.se/go/compress/lzma"
+	"pxy.se/go/compress/xz"
+	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/ptytest"
 )

@@ -13,7 +13,6 @@ import (
 	stdtar "archive/tar"
 	"bufio"
 	"bytes"
-	"compress/bzip2"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -27,11 +26,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
-	"github.com/pierrec/lz4/v4"
-	"github.com/ulikunitz/xz"
-	"github.com/ulikunitz/xz/lzma"
 	"golang.org/x/sys/unix"
+	"pxy.se/go/compress/bzip2"
+	"pxy.se/go/compress/lz4"
+	"pxy.se/go/compress/lzma"
+	"pxy.se/go/compress/xz"
+	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/formats/archive"
 )
@@ -56,7 +56,7 @@ func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archiv
 // an archive of nothing, which a disk image's zeros would be taken for,
 // nor anything else compressed, as a text file, is told.
 func Detect(r io.Reader) bool {
-	z, _, err := decompress(bufio.NewReaderSize(r, blockSize), zstd.WithDecoderConcurrency(1))
+	z, _, err := decompress(bufio.NewReaderSize(r, blockSize))
 	if err != nil {
 		return false
 	}
@@ -155,9 +155,8 @@ func bzip2Start(b []byte) bool {
 // decompress returns r decompressed if it starts as gzip, bzip2, xz, lzma,
 // zstd or lz4 does, after any skippable frames, and the format, or as it
 // is and "". A tar header, which starts with an entry's name, as a file
-// named BZhello.txt, or tar's end is never taken for compression. opts
-// are zstd's, as decoding in the calling goroutine.
-func decompress(r *bufio.Reader, opts ...zstd.DOption) (io.ReadCloser, string, error) {
+// named BZhello.txt, or tar's end is never taken for compression.
+func decompress(r *bufio.Reader) (io.ReadCloser, string, error) {
 	// What is peeked at may be short, of a short stream, but an error
 	// reading is given once.
 	start, err := r.Peek(blockSize)
@@ -199,7 +198,7 @@ func decompress(r *bufio.Reader, opts ...zstd.DOption) (io.ReadCloser, string, e
 		z, err := lzma.NewReader(r)
 		return io.NopCloser(z), format, err
 	case "zstd":
-		z, err := zstd.NewReader(r, opts...)
+		z, err := zstd.NewReader(r)
 		if err != nil {
 			return nil, "", err
 		}
@@ -274,109 +273,59 @@ func onlyZeros(r io.Reader) error {
 	}
 }
 
-// bzip2Streams reads a bzip2 stream as compress/bzip2 does, the streams
-// in it one after another, but ignores what follows the last that doesn't
-// start as a stream does, with "BZh" and a block size, as bzip2 ignores
-// it, with a warning, rather than fail on it.
+// bzip2Streams reads the streams of a bzip2 stream one after another, as
+// bzip2 does, but ignores what follows the last that doesn't start as a
+// stream does, with "BZh" and a block size, as bzip2 ignores it, with a
+// warning, rather than fail on it. The end after "B", "BZ" or "BZh" is
+// the end of a stream cut short, as bzip2 takes it.
 type bzip2Streams struct {
-	z io.Reader
-	r *tailReader
+	z *bzip2.Reader
+	r *bufio.Reader
 	// end is how the stream ended, once it has (see gzipMembers).
 	end error
 }
 
 func newBzip2Streams(r *bufio.Reader) *bzip2Streams {
-	t := &tailReader{r: r}
-	return &bzip2Streams{z: bzip2.NewReader(t), r: t}
+	z := bzip2.NewReader(r)
+	z.Multistream(false)
+	return &bzip2Streams{z: z, r: r}
 }
 
 func (s *bzip2Streams) Read(b []byte) (int, error) {
 	if s.end != nil {
 		return 0, s.end
 	}
-	n, err := s.z.Read(b)
-	if err == nil {
-		return n, nil
-	}
-	s.end = err
-	if s.afterLast(err) {
-		// Read to the end, for a pipe's writer not to fail.
-		s.end = io.EOF
-		if _, err := io.Copy(io.Discard, s.r.r); err != nil {
+	for {
+		n, err := s.z.Read(b)
+		if err != io.EOF {
+			if err != nil {
+				s.end = err
+			}
+			return n, err
+		}
+		next, err := s.r.Peek(4)
+		switch {
+		case err != nil && err != io.EOF:
 			s.end = err
+		case len(next) == 0:
+			s.end = io.EOF
+		case len(next) == 4 && bytes.HasPrefix(next, []byte("BZh")) && next[3] >= '1' && next[3] <= '9':
+			// Of the decoder's buffer, of up to 3.6 MB, kept.
+			s.z.Reset(s.r)
+			s.z.Multistream(false)
+		case len(next) < 4 && bytes.HasPrefix([]byte("BZh"), next):
+			s.end = io.ErrUnexpectedEOF
+		default:
+			// Read to the end, for a pipe's writer not to fail.
+			s.end = io.EOF
+			if _, err := io.Copy(io.Discard, s.r); err != nil {
+				s.end = err
+			}
+		}
+		if s.end != nil || n > 0 {
+			return n, s.end
 		}
 	}
-	return n, s.end
-}
-
-// afterLast reports whether err is compress/bzip2's of what follows a
-// stream not starting as one does: other than "BZ", "BZ" and other than
-// "h", or "BZh" and other than a block size, which it reads only there,
-// or the end after a byte other than "B", where the stream before it
-// ends. The end after "B", "BZ" or "BZh" is the end of a stream cut short,
-// as bzip2 takes it.
-func (s *bzip2Streams) afterLast(err error) bool {
-	var serr bzip2.StructuralError
-	if errors.As(err, &serr) {
-		switch serr {
-		case "bad magic value in continuation file", "non-Huffman entropy encoding", "invalid compression level":
-			return true
-		}
-	}
-	return errors.Is(err, io.ErrUnexpectedEOF) && s.r.tail[len(s.r.tail)-1] != 'B' && s.r.streamEnded()
-}
-
-// tailReader reads r a byte at a time, as compress/bzip2 does, keeping
-// the last bytes read.
-type tailReader struct {
-	r    *bufio.Reader
-	tail [12]byte
-	n    int
-}
-
-func (t *tailReader) Read(b []byte) (int, error) {
-	if len(b) == 0 {
-		return 0, nil
-	}
-	c, err := t.ReadByte()
-	if err != nil {
-		return 0, err
-	}
-	b[0] = c
-	return 1, nil
-}
-
-func (t *tailReader) ReadByte() (byte, error) {
-	c, err := t.r.ReadByte()
-	if err == nil {
-		copy(t.tail[:], t.tail[1:])
-		t.tail[len(t.tail)-1] = c
-		t.n++
-	}
-	return c, err
-}
-
-// streamEnded reports whether the bytes read but the last end a bzip2
-// stream: with its end's magic, its checksum, and up to 7 bits to a
-// byte's end, after which compress/bzip2 reads the next stream's.
-func (t *tailReader) streamEnded() bool {
-	if t.n < len(t.tail) {
-		return false
-	}
-	// The 88 bits before the last byte, the magic's 48 ending 32 + pad
-	// bits before their end.
-	b := t.tail[:len(t.tail)-1]
-	const endMagic = 0x177245385090
-	for pad := range 8 {
-		var v uint64
-		for i := len(b)*8 - 32 - pad - 48; i < len(b)*8-32-pad; i++ {
-			v = v<<1 | uint64(b[i/8]>>(7-i%8)&1)
-		}
-		if v == endMagic {
-			return true
-		}
-	}
-	return false
 }
 
 // compression returns the format of the compressed stream b starts, or

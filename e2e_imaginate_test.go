@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
 	"golang.org/x/sys/unix"
+	"pxy.se/go/compress/zstd"
 
 	"pxy.se/go/binate/internal/ptytest"
 )
