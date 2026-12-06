@@ -83,27 +83,27 @@ waits for it.
 - **Diff view:** opened from the tree, with the paths in the panels, binary
   input, and a file on one side only.
 - **Inputs:** Child input encoding preserves explicit `cpio:`, `disk:`,
-  `erofs:`, `fat:`, `tar:`, `uki:` and `zip:` sides, and a colon and a path
-  after an archive, split at the last colon with a file before it, as one in the
-  archive's name allows, with or without a prefix, and an `@` and the archives
-  to select of an initrd before them. A side as `imaginate` takes it that starts
-  as an unknown backend's name is taken only with a file before a colon, whole
-  if a file has its whole name, and one of `git:` never. An `@` after a tar
-  archive, or without archives after it, is refused. The default path mode
-  refuses bare files, pipes, FIFOs and `/dev/zero` without waiting. A bare
-  `/dev/null` path or symlink represents an empty tree opposite a directory or
-  revision. It is refused on both sides. The combined archive size is known for
-  regular files, including zero-length files. A pipe makes the total unknown. An
-  archive read in another for a colon path adds its size to the total and what
-  is read of it to the amount read, and is stopped as the other side fails. The
-  path is shown cleaned while it is read, and in the header opposite git as the
-  tree's titles show what was opened, an entry with a colon in its name too, and
-  an archive's `@` and archives to select after its path. A `..` after a colon
-  stays in the archive before it, and names nothing without one. One taking an
-  `@` leaves the archives to select, which are then refused. An entry by the
-  whole name, or by a name before a colon, that can't be read fails rather than
-  one before another colon being opened. A directory or a symlink before a
-  colon, a trailing one too, is said to be no archive.
+  `erofs:`, `fat:`, `iso:`, `tar:`, `uki:` and `zip:` sides, and a colon and a
+  path after an archive, split at the last colon with a file before it, as one
+  in the archive's name allows, with or without a prefix, and an `@` and the
+  archives to select of an initrd before them. A side as `imaginate` takes it
+  that starts as an unknown backend's name is taken only with a file before a
+  colon, whole if a file has its whole name, and one of `git:` never. An `@`
+  after a tar archive, or without archives after it, is refused. The default
+  path mode refuses bare files, pipes, FIFOs and `/dev/zero` without waiting. A
+  bare `/dev/null` path or symlink represents an empty tree opposite a directory
+  or revision. It is refused on both sides. The combined archive size is known
+  for regular files, including zero-length files. A pipe makes the total
+  unknown. An archive read in another for a colon path adds its size to the
+  total and what is read of it to the amount read, and is stopped as the other
+  side fails. The path is shown cleaned while it is read, and in the header
+  opposite git as the tree's titles show what was opened, an entry with a colon
+  in its name too, and an archive's `@` and archives to select after its path. A
+  `..` after a colon stays in the archive before it, and names nothing without
+  one. One taking an `@` leaves the archives to select, which are then refused.
+  An entry by the whole name, or by a name before a colon, that can't be read
+  fails rather than one before another colon being opened. A directory or a
+  symlink before a colon, a trailing one too, is said to be no archive.
 
   As `imaginate`, the child detects bare archive files. Directories, `/dev/null`
   and explicit prefixes work as in `binate`. Detection recognises plain and
@@ -112,15 +112,17 @@ waits for it.
   `mkfs.erofs` installed, the tests cover compressed and uncompressed EROFS
   images. With `mkfs.vfat` and `mcopy` installed, they cover FAT12 and FAT32
   images and verify that a disk image with a FAT partition is detected as a
-  disk image. An empty tar archive, an MBR without partitions, gzipped text,
-  plain text and a zero-byte input are rejected with a hint to use a prefix. The
-  format probe is capped at 16 MiB, and pipe reads replay the buffered prefix. A
-  skippable zstd frame or zeros past the cap give the cap's error, as an
-  initrd's padding could be longer. Read errors, including ones during gzip
-  detection, are propagated. An xz stream of tar or of text over the
-  dictionary limit fails detection with the limit's error. Within the limit
-  the tar is detected and the text rejected. The options `-g`, `--cached` and
-  `-C` are refused with a hint to use `agitate`.
+  disk image. With `xorriso` installed, they detect both regular and hybrid
+  ISO 9660 images. They also verify that a disk image containing an ISO 9660
+  partition is detected as a disk image. An empty tar archive, an MBR without
+  partitions, gzipped text, plain text and a zero-byte input are rejected with
+  a hint to use a prefix. The format probe is capped at 16 MiB, and pipe reads
+  replay the buffered prefix. A skippable zstd frame or zeros
+  past the cap give the cap's error, as an initrd's padding could be longer.
+  Read errors, including ones during gzip detection, are propagated. An xz
+  stream of tar or of text over the dictionary limit fails detection with the
+  limit's error. Within the limit the tar is detected and the text rejected. The
+  options `-g`, `--cached` and `-C` are refused with a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -225,6 +227,13 @@ waits for it.
   a FAT partition using `disk:<file>:p1`, and read an image from `/dev/fd/3`.
   A rescan reads an image again once it has changed in place, one emptied
   and given files again too. These tests require `mkfs.vfat` and `mcopy`.
+- **ISO 9660 images:** The tests compare images with Rock Ridge or Joliet
+  names against their source directories. They compare two images using
+  explicit prefixes and using `imaginate`, including a hybrid image with
+  a partition table. They also open an ISO 9660 image in a disk partition
+  using `disk:<file>:p1` and read an image from a pipe on `/dev/fd/3`.
+  A rescan rereads an image that changed in place. These tests require
+  `xorriso`.
 - **Imaginate:** The tests compare a gzipped tar and a zip using paths with
   arbitrary extensions and using pipes. They also compare an archive
   against a directory or an explicit `tar:` side. A zip file or pipe
@@ -512,8 +521,11 @@ waits for it.
   fixtures require `sfdisk`, and the 4096-byte sector fixture requires its
   `--sector-size` option. A corrupt primary GPT is detected and read from the
   backup with a warning. Reading rejects empty images and images without a
-  table. Detection also skips an MBR with no partitions. A fuzz target reads
-  arbitrary input.
+  table. The disk detector skips an MBR with no partitions and leaves hybrid
+  ISO 9660 images to the ISO detector. A disk image with only the ISO 9660
+  signature or a truncated descriptor sequence still counts as a disk image.
+  With an explicit `disk:` prefix, the disk reader opens a hybrid image's
+  partition table. A fuzz target reads arbitrary input.
 - **formats/fat:** FAT12, FAT16 and FAT32 fixtures made with `mkfs.vfat` and
   mtools produce the same tree from files and pipes. Tests cover long names,
   lowercase short names, non-ASCII names, timestamps, short-name and
@@ -530,6 +542,24 @@ waits for it.
   it, as the extents of the rest aren't found until read. The rest read the
   same. A fuzz target reads arbitrary input and walks the file systems it
   can open. Fixture tests require `mkfs.vfat` and mtools.
+- **formats/iso:** Rock Ridge fixtures made with `xorriso` produce the same
+  tree from files and pipes, with modes, owners, symlinks and mtimes.
+  Relocated directories appear at their original paths. Fixtures with Joliet
+  or plain ISO 9660 names use default extraction modes and omit owner
+  metadata. If two Joliet names display identically, the first entry is
+  shown. Entries keep their file types when Rock Ridge is unannounced.
+  Zisofs files are decompressed into the temporary file, and files read in
+  place reflect changes to the image.
+
+  Other tests cover a directory at two paths, a listing that stops at a
+  damaged record, file data beyond the end of the image, an unreadable
+  section record and empty, invalid or short input. A failed image open
+  releases the descriptor acquired for in-place reads. Detection recognises
+  regular and hybrid ISO 9660 images and rejects short headers, input of
+  zeros and disk images containing an ISO 9660 partition. The hybrid probe
+  tests cover primary and Joliet descriptors, supported block sizes,
+  unknown descriptors and truncated sequences. A fuzz target reads
+  arbitrary input. Fixture tests require `xorriso`.
 - **formats/zip:** Info-ZIP fixtures cover Unix modes, owner ID field widths
   and extended timestamps. Timestamp tests cover local DOS time, NTFS
   precision, the PKWARE Unix field and choosing the most precise extra field

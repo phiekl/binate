@@ -82,6 +82,7 @@ FUZZ_TESTS := \
 	formats/disk:FuzzRead \
 	formats/erofs:FuzzRead \
 	formats/fat:FuzzRead \
+	formats/iso:FuzzRead \
 	formats/tar:FuzzRead \
 	formats/uki:FuzzRead \
 	formats/zip:FuzzRead

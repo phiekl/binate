@@ -23,6 +23,7 @@ import (
 	"pxy.se/go/diskpart"
 
 	"pxy.se/go/binate/internal/formats/archive"
+	"pxy.se/go/binate/internal/formats/iso"
 	"pxy.se/go/binate/internal/stat"
 )
 
@@ -109,14 +110,22 @@ func capitalize(s string) string {
 	return string(unicode.ToUpper(r)) + s[n:]
 }
 
-// detectLimit is how much of the start of an image Detect reads, its
-// first sector.
+// detectLimit is how much of the start of an image Detect reads to tell
+// its partition table, its first sector.
 const detectLimit = 512
 
 // Detect reports whether r is a disk image, by its first sector: a
 // protective MBR, of a GPT that may be read from its backup where the
-// primary is corrupt, or an MBR with partitions.
+// primary is corrupt, or an MBR with partitions. An ISO 9660 image that
+// has them too, to boot from a USB stick, as a Linux distribution's
+// installer, is told as iso's where its volume descriptors are ones
+// Linux mounts an image by (see iso.Mountable), as its files are what it
+// holds.
 func Detect(r io.Reader) (bool, error) {
 	head, _ := io.ReadAll(io.LimitReader(r, detectLimit))
-	return diskpart.Detect(head) != "", nil
+	if diskpart.Detect(head) == "" {
+		return false, nil
+	}
+	rest, _ := io.ReadAll(io.LimitReader(r, iso.MountSize-detectLimit))
+	return !iso.Mountable(append(head, rest...)), nil
 }

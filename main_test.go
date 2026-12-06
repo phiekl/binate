@@ -382,6 +382,13 @@ func TestDetectFormat(t *testing.T) {
 		images = append(images, detectCase{"fat", fatOf(t, dir), "fat", ""}, detectCase{"fat32", fat, "fat", ""},
 			detectCase{"fat in a disk image", disktest.MBR(string(fat)), "disk", ""})
 	}
+	if _, err := exec.LookPath("xorriso"); err == nil {
+		img := isoOf(t, dir)
+		// A hybrid image's partition table is to boot it from a USB
+		// stick, and its files are what it holds.
+		images = append(images, detectCase{"iso", img, "iso", ""}, detectCase{"hybrid iso", hybrid(img), "iso", ""},
+			detectCase{"iso in a disk image", disktest.MBR(string(img)), "disk", ""})
+	}
 	for _, tc := range append(images, []detectCase{
 		{"tar", tarOf(t, dir, nil), "tar", ""},
 		{"gzip", gzipped(t, tarOf(t, dir, nil)), "tar", ""},
@@ -391,10 +398,10 @@ func TestDetectFormat(t *testing.T) {
 		{"initrd", append(cpioOf(t, dir), gzipped(t, cpioOf(t, dir))...), "cpio", ""},
 		{"gzipped cpio", gzipped(t, cpioOf(t, dir)), "cpio", ""},
 		{"disk", disktest.MBR("x"), "disk", ""},
-		{"disk without partitions", disktest.MBR(), "", "not a cpio, disk, erofs, fat, tar, uki or zip archive"},
-		{"tar of nothing", make([]byte, 10240), "", "not a cpio, disk, erofs, fat, tar, uki or zip archive by its start: give its format, as cpio:, disk:, erofs:, fat:, tar:, uki: or zip: before it"},
-		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, disk, erofs, fat, tar, uki or zip archive"},
-		{"text", []byte("hello\n"), "", "not a cpio, disk, erofs, fat, tar, uki or zip archive"},
+		{"disk without partitions", disktest.MBR(), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
+		{"tar of nothing", make([]byte, 10240), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive by its start: give its format, as cpio:, disk:, erofs:, fat:, iso:, tar:, uki: or zip: before it"},
+		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
+		{"text", []byte("hello\n"), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
 		{"empty", nil, "", "empty, not an archive"},
 	}...) {
 		got, err := detectFormat(func() io.Reader { return bytes.NewReader(tc.data) })
@@ -1658,6 +1665,11 @@ func TestInputsEncode(t *testing.T) {
 	in = gitIn("fat:"+archive, other, false)
 	if in.left.kind != inputArchive || in.left.format != "fat" || in.left.path != archive || in.encode() != "ad,-1,-1" {
 		t.Errorf("fat side: %+v, encoded %q", in.left, in.encode())
+	}
+	// And of iso, as given with iso:.
+	in = gitIn("iso:"+archive, other, false)
+	if in.left.kind != inputArchive || in.left.format != "iso" || in.left.path != archive || in.encode() != "ad,-1,-1" {
+		t.Errorf("iso side: %+v, encoded %q", in.left, in.encode())
 	}
 	// And of disk, as given with disk:.
 	in = gitIn("disk:"+archive, other, false)

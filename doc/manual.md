@@ -36,6 +36,7 @@ anything. The man page,
 - [EROFS images](#erofs-images)
 - [Disk images](#disk-images)
 - [FAT file systems](#fat-file-systems)
+- [ISO 9660 images](#iso-9660-images)
 - [Imaginate](#imaginate)
 - [Comparing](#comparing)
 - [Tree view](#tree-view)
@@ -62,9 +63,9 @@ or **git diff** to compare individual files.
 appears as added or removed. Any path to the null device works, including a
 symlink. Only one side can be the null device.
 
-Use **cpio:**, **disk:**, **erofs:**, **fat:**, **tar:**, **uki:** or **zip:**
-to identify a file, FIFO or process substitution such as **<(**_command_**)** as
-an archive.
+Use **cpio:**, **disk:**, **erofs:**, **fat:**, **iso:**, **tar:**, **uki:** or
+**zip:** to identify a file, FIFO or process substitution such as
+**<(**_command_**)** as an archive.
 [Imaginate](#imaginate) also accepts these inputs without a prefix. Other
 devices and sockets are refused without opening them.
 
@@ -98,8 +99,8 @@ Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
 **-** and **.**, as a URL's scheme is. The backends are **git**, **cpio**,
-**disk**, **erofs**, **fat**, **tar**, **uki** and **zip**, and any other name
-is an error.
+**disk**, **erofs**, **fat**, **iso**, **tar**, **uki** and **zip**, and any
+other name is an error.
 **imaginate** treats **app-1.0.tar:app-1.0** as a path inside **app-1.0.tar**
 when that archive exists and the full argument doesn't name an existing path.
 For a literal path with a colon, use a leading **./**, as in **./notes:old**. A
@@ -107,13 +108,14 @@ revision of the current repository, as **HEAD:src**, takes **-g**. With
 **git:**, the rest names a repository's directory and, after an **@**, a
 revision, its work tree or its index (see [Other
 repositories](#other-repositories)). With **cpio:**, **disk:**, **erofs:**,
-**fat:**, **tar:**, **uki:** or **zip:**, it names a file or pipe holding an
-archive of that format (see [Tar archives](#tar-archives), [Zip
+**fat:**, **iso:**, **tar:**, **uki:** or **zip:**, it names a file or pipe
+holding an archive of that format (see [Tar archives](#tar-archives), [Zip
 archives](#zip-archives), [Cpio archives and
 initrds](#cpio-archives-and-initrds), [Unified kernel
 images](#unified-kernel-images), [EROFS images](#erofs-images), [Disk
-images](#disk-images) and [FAT file systems](#fat-file-systems)). Either side
-can use any of these prefixes, a directory path or **/dev/null**.
+images](#disk-images), [FAT file systems](#fat-file-systems) and [ISO 9660
+images](#iso-9660-images)). Either side can use any of these prefixes, a
+directory path or **/dev/null**.
 
 ## Options
 
@@ -575,11 +577,11 @@ given after a colon, adds its size to the total once it starts being read. The
 child keeps entry metadata in memory and copies file contents into an unnamed
 temporary file in **TMPDIR** (default **/tmp**). Its disk usage is roughly the
 size of the uncompressed contents, with holes for blocks of zeros. The
-child reads disk partitions and FAT files directly from their images. If an
-image comes from a pipe, the child copies the whole image to the temporary
-file first. The kernel frees the file when **binate** exits. For a large
-archive, consider a different **TMPDIR** such as **/var/tmp** if **/tmp** is
-backed by memory.
+child reads disk partitions, FAT files and most [ISO 9660
+files](#iso-9660-images) directly from their images. If an image comes from a
+pipe, the child copies the whole image to the temporary file first. The kernel
+frees the file when **binate** exits. For a large archive, consider a different
+**TMPDIR** such as **/var/tmp** if **/tmp** is backed by memory.
 
 A stream compressed with xz, lzma or zstd declares the dictionary, or window,
 that decompressing it needs, and **binate** may keep up to that much in memory
@@ -869,11 +871,11 @@ such as **boot**, is marked against a blank row. The tree mark compares only
 the partitions' contents. The panels for a partition end after the table details
 because a partition has no file mode, owner, link count or timestamps.
 
-Press **o** on a partition to open the archive, EROFS image or FAT file system
-it contains. To open it from the command line, append the partition name after a
-colon, as in **disk:disk.img:p2** (see [Opening](#opening) and
-[Inputs](#inputs)). With **-g**, an argument beginning **disk:** is a git
-revision expression.
+Press **o** on a partition to open the archive, EROFS image, FAT file system or
+ISO 9660 image it contains. To open it from the command line, append the
+partition name after a colon, as in **disk:disk.img:p2** (see
+[Opening](#opening) and [Inputs](#inputs)). With **-g**, an argument beginning
+**disk:** is a git revision expression.
 
 **binate** reads partition tables with **pxy.se/go/diskpart**. If the primary
 GPT is corrupt, **binate** reads the backup at the end of the image, as fdisk
@@ -952,9 +954,63 @@ image comes from a pipe, **binate** copies it to the unnamed temporary file in
 **TMPDIR** and reads from that copy.
 With **-g**, an argument beginning **fat:** is a git revision expression.
 
+## ISO 9660 images
+
+Use **iso:**_file_, as in **iso:install.iso**, to compare an ISO 9660 image
+from a file or a pipe. It supports the same input combinations as [tar
+archives](#tar-archives). **binate** reads these images with
+**pxy.se/go/iso9660**, which follows Linux's isofs driver. To compare an image
+inside a disk image, press **o** on its partition or specify the partition on
+the command line, as in **disk:disk.img:p1**.
+
+**binate** uses Rock Ridge names and attributes when available and Joliet
+names otherwise. If the primary root directory is empty, Joliet takes
+precedence over Rock Ridge, as on Linux. For plain ISO 9660 names, **binate**
+uses lowercase and drops the **;1** version suffix. It omits associated
+files and shows Rock Ridge directories relocated under names such as
+**rr_moved** at their original paths.
+
+**binate** converts Joliet names to UTF-8. Its name comparisons are case
+sensitive. Linux ignores ASCII case in Joliet lookups by default. If two
+records produce the same name, for example when Joliet names differ only
+in trailing dots, **binate** shows the first record.
+
+With Rock Ridge, the panels show the recorded modes, owners, link targets
+and device numbers. Without Rock Ridge, Linux supplies owners and permissions
+from the mount settings. **binate** omits those attributes from panels and
+comparisons, as it does for FAT. Extraction uses mode 0644 for files and 0755
+for directories, subject to the umask. In images that contain Rock Ridge
+records without announcing the extension, entries such as symlinks keep
+their types. **binate** compares modification times to the second. The
+panels show the Rock Ridge timestamps when present and the entry's recording
+time otherwise. They show **hidden** for entries with the hidden flag and
+**compression** for zisofs files. Hidden entries still appear in the tree.
+
+A file stored in several sections, such as a file larger than 4 GiB, appears
+as one file. **binate** decompresses zisofs files into the unnamed temporary
+file in **TMPDIR**. It reads other files directly from the image while their
+extents fit within a 64 MiB metadata budget per image. When a file's extents
+would exceed that budget, **binate** copies it to the temporary file.
+Interleaved files appear unreadable. Linux reads them as empty.
+
+If a directory record is damaged, the listing shows the entries before the
+damage and reports the error. A damaged Rock Ridge record leaves any
+attributes read before the damage intact. If an entry's name cannot be read,
+it is omitted. Files whose data lies beyond the end of a truncated image are
+unreadable. If two paths refer to the same directory, only the first is read.
+A directory that points back to itself is unreadable. Linux lists it repeatedly.
+
+If the image was opened from a file, changes to data read in place appear on
+the next read. Files copied to **TMPDIR** keep their old contents until the
+image is rescanned. Press **r** after the image changes to reread it and
+refresh the copies.
+**binate** reads the volume descriptors from 32 KiB into the image. Linux
+reads those of the last session of a multisession disc in a drive.
+With **-g**, an argument beginning **iso:** is a git revision expression.
+
 ## Imaginate
 
-The **imaginate** symlink accepts cpio, disk, erofs, fat, tar, uki and zip
+The **imaginate** symlink accepts cpio, disk, erofs, fat, iso, tar, uki and zip
 inputs as bare files or pipes, as in **imaginate old.tar.gz new.zip** or
 **imaginate /boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or
 tar header after decompressing the start if necessary, using up to 16 MiB of
@@ -969,7 +1025,15 @@ ignores the COFF symbol table. It detects a disk image by a protective MBR, even
 if the primary GPT header is corrupt, or by an MBR with valid boot flags and a
 partition. Use **disk:** explicitly for an MBR image with no partitions. It
 detects a FAT file system by checking its boot sector for a valid layout, a jump
-instruction at the start and a signature at the end of the first 512 bytes.
+instruction at the start and a signature at the end of the first 512 bytes. It
+detects an ISO 9660 image by the identifier in its first volume descriptor,
+32 KiB into the image. An image that also has a partition table, such as a USB
+installer, is taken for an ISO 9660 image rather than a disk image only if it
+has a primary or Joliet descriptor with a logical block size of 1024 or 2048
+bytes, with no terminator of the descriptors before it. If the image ends
+before the descriptor scan is complete, **imaginate** treats the input as a
+disk image. The probe checks only the volume descriptors, and opening the ISO
+can still fail. Use **disk:** to compare its partitions.
 
 For a valid empty tar archive, use **tar:** explicitly because its leading
 zeros are indistinguishable from other inputs such as disk images. Use
@@ -986,8 +1050,8 @@ uses a generic archive label until the pipe's format is known. Errors while
 detecting a pipe appear in the same popup as archive read errors.
 
 Directories, **/dev/null** and explicit **cpio:**, **disk:**, **erofs:**,
-**fat:**, **tar:**, **uki:**, **zip:** and **git:** inputs work as they do with
-**binate**.
+**fat:**, **iso:**, **tar:**, **uki:**, **zip:** and **git:** inputs work as
+they do with **binate**.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **agitate** or
 **binate -g** for those options.
 
@@ -1493,15 +1557,16 @@ reading fails, a box titled **Unable to read the left side** or **Unable to read
 the right side** says why, as for a file that is no archive of those formats,
 and closing it goes back to the tree.
 
-The files of an archive opened are copied into its side's temporary file, after
-those already there, and stay there until **binate** exits. A disk image's
-partitions and a FAT file system's files aren't copied (see [Disk
-images](#disk-images) and [FAT file systems](#fat-file-systems)). Opening the
-archive again, on either side, shows it at once, without reading it again,
-unless its file has changed since, by its size, its modification time or, in a
-git revision or the index, its blob. A file on disk is also told by its inode
-and change time, as a file copied over it with **cp -p** may keep its size and
-modification time. For an archive read directly from a partition, **binate**
+File contents copied when an archive is opened are appended to that side's
+temporary file and stay there until **binate** exits. Disk partitions, FAT
+files and most ISO 9660 files are read directly from their images
+(see [Disk images](#disk-images), [FAT file systems](#fat-file-systems) and
+[ISO 9660 images](#iso-9660-images)). Opening the archive again on either side
+reuses the previous read unless the file has changed. Changes are detected
+by its size, modification time or, in a git revision or the index, its blob.
+For files on disk, **binate** also checks the inode and change time, since
+**cp -p** can preserve a file's size and modification time. For an archive
+read directly from a partition, **binate**
 also checks the disk image's device, inode and change time. Rereading an outer
 archive also invalidates cached archives inside it. A failed or canceled read
 frees the space it used. Each side, **/dev/null** too, as a commit's

@@ -6,6 +6,7 @@ package disk
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -257,7 +258,10 @@ func TestGPT(t *testing.T) {
 }
 
 // TestNotDisk fails an empty image and one without a partition table, and
-// Detect tells neither, nor a table without partitions.
+// Detect tells neither, nor a table without partitions, nor an ISO 9660
+// image of a table to boot from a USB stick, which reads as a disk image
+// given as one. A disk image whose ISO 9660 identifier comes without
+// volume descriptors Linux mounts, or with them cut short, is one.
 func TestNotDisk(t *testing.T) {
 	if _, err := tryRead(t, bytes.NewReader(nil)); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Errorf("empty: %v", err)
@@ -273,6 +277,23 @@ func TestNotDisk(t *testing.T) {
 	}
 	if ok, err := Detect(bytes.NewReader(disktest.MBR("x"))); !ok || err != nil {
 		t.Error("MBR not detected")
+	}
+	hybrid := disktest.MBR(strings.Repeat("\x00", 40<<10))
+	copy(hybrid[16*2048+1:], "CD001")
+	if ok, err := Detect(bytes.NewReader(hybrid)); !ok || err != nil {
+		t.Errorf("disk image of an ISO 9660 identifier alone not detected, %v", err)
+	}
+	hybrid[16*2048] = 1
+	binary.LittleEndian.PutUint16(hybrid[16*2048+128:], 2048)
+	if ok, err := Detect(bytes.NewReader(hybrid[:17*2048])); !ok || err != nil {
+		t.Errorf("disk image cut short after a primary volume descriptor not detected, %v", err)
+	}
+	copy(hybrid[17*2048:], "\xffCD001")
+	if ok, err := Detect(bytes.NewReader(hybrid)); ok || err != nil {
+		t.Errorf("hybrid ISO 9660 image detected, %v", err)
+	}
+	if _, err := tryRead(t, bytes.NewReader(hybrid)); err != nil {
+		t.Errorf("hybrid ISO 9660 image: %v", err)
 	}
 }
 

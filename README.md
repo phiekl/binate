@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
 binate compares directory trees side by side in the terminal. Either side can
 be a directory on disk, a git revision, the git index or work tree, a tar or
 zip archive, a Linux initrd, a unified kernel image (UKI), an EROFS image, a
-FAT file system or a disk image.
+FAT file system, an ISO 9660 image or a disk image.
 It highlights differences in file contents and metadata and shows text changes
 line by line.
 
@@ -103,18 +103,21 @@ compare a unified kernel image by its stub and sections, with initrds left
 packed for `o` to open. Use `erofs:system.img` to compare an EROFS image as
 Linux mounts it, compressed or not. Use `disk:disk.img` to compare the
 partitions of a disk image with a GPT or MBR. The tree shows each partition's
-type. Press `o` on a partition to open the archive, EROFS image or FAT file
-system it contains. Use `fat:esp.img` to compare a FAT12, FAT16 or FAT32 image,
-such as a copy of an ESP (EFI system partition). Use a pipe or process
-substitution to compare a tree from another host or a container without first
-saving the archive to a file.
+type. Press `o` on a partition to open the archive, EROFS image, FAT file
+system or ISO 9660 image it contains. Use `fat:esp.img` to compare a FAT12,
+FAT16 or FAT32 image, such as a copy of an ESP (EFI system partition). Use
+`iso:install.iso` to compare a CD or DVD image with its Rock Ridge or Joliet
+names. Use a pipe or process substitution to compare a tree from another host
+or a container without first saving the archive to a file.
 
 binate uses the metadata recorded in each archive. For formats such as tar
 and zip, it stores file contents in an unnamed temporary file in `TMPDIR`
-(default `/tmp`). It reads disk partitions and FAT files directly from their
-images. If an image comes from a pipe, binate copies the whole image to the
-temporary file first. Run binate as `imaginate` to detect formats
-automatically and omit the prefixes.
+(default `/tmp`). It reads disk partitions, FAT files and most ISO 9660 files
+directly from their images. It decompresses zisofs files into the temporary
+file. It also copies ISO 9660 files there if tracking their locations would
+exceed the image's 64 MiB metadata budget. If an image comes from a pipe,
+binate copies the whole image to the temporary file first. Run binate as
+`imaginate` to detect formats automatically and omit the prefixes.
 
 Append `:path` to an archive argument to compare a directory inside it, as in
 `tar:app-1.0.tar.gz:app-1.0`. The path can also name a nested archive.
@@ -292,8 +295,8 @@ The build targets x86-64-v3 CPUs (roughly 2013 and later) by default.
 x86-64 or arm64, and a 32-bit build stops with an error saying so. Install
 `agitate` and `imaginate` as symlinks to `binate`, as in the build directory.
 Use `agitate` to compare git revisions without `-g` and `imaginate` to compare
-archives and images without `cpio:`, `disk:`, `erofs:`, `fat:`, `tar:`, `uki:`
-or `zip:`.
+archives and images without `cpio:`, `disk:`, `erofs:`, `fat:`, `iso:`, `tar:`,
+`uki:` or `zip:`.
 
 `make man` builds binate(1) from [doc/binate.1.md](doc/binate.1.md) and
 binate-manual(7) from [doc/manual.md](doc/manual.md). It links the corresponding
@@ -311,9 +314,10 @@ decompression, binate uses `pxy.se/go/compress` for bzip2, xz, lzma, zstd and
 lz4, and Go's standard library for deflate and gzip. binate uses
 `pxy.se/go/initrd` to read initrds, including archives compressed with lzo,
 `pxy.se/go/uki` to read UKIs, `pxy.se/go/erofs` to read EROFS images,
-`pxy.se/go/fatfs` to read FAT file systems and `pxy.se/go/diskpart` to read
-partition tables. The line diff is Go's `internal/diff`, changed to return line
-operations (BSD-3-Clause, see [LICENSES](LICENSES)).
+`pxy.se/go/fatfs` to read FAT file systems, `pxy.se/go/iso9660` to read
+ISO 9660 images and `pxy.se/go/diskpart` to read partition tables. The line
+diff is Go's `internal/diff`, changed to return line operations
+(BSD-3-Clause, see [LICENSES](LICENSES)).
 
 See [doc/CONTRIBUTING.md](doc/CONTRIBUTING.md) for conventions and
 [doc/testing.md](doc/testing.md) for what the tests cover.

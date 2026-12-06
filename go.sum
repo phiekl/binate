@@ -18,5 +18,7 @@ pxy.se/go/fatfs v0.1.0 h1:GKnRQFTlRM2ZAbCFoDPlnomsqmDzS9uoTkxOrAuY214=
 pxy.se/go/fatfs v0.1.0/go.mod h1:2Adu7kxOzPJOYMtYBp/y4FntKkip++9m3ovVRJ9iPwY=
 pxy.se/go/initrd v0.2.0 h1:TXHxAlrQ8dmJleL/N3cdCgvc5c6aI9HD7U8Kt/GmSQ4=
 pxy.se/go/initrd v0.2.0/go.mod h1:zDdyiKi1gh8NAnK9gY6NULvPIl6lRo9NIdWM5WvlTCY=
+pxy.se/go/iso9660 v0.1.0 h1:7IYTgF3+g/CvqG4KAFtxFIWb2hNON1uNAuo1Rs/f+N8=
+pxy.se/go/iso9660 v0.1.0/go.mod h1:hqzq92RAp78HgCvgCR+CjKHTGhrgVbRoSBZ4lqVRdOo=
 pxy.se/go/uki v0.1.0 h1:qeM5SpJxyF5wNiAFta0H4qGhJbvMcXg3hiqjrEReD3s=
 pxy.se/go/uki v0.1.0/go.mod h1:qIc3XmbjNjsp+ZefV5Zw0uKH3rav+geoLFUFC18C2RY=

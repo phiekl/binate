@@ -40,16 +40,18 @@ tree, or one of the following.
   its initrds left packed, which **o** opens.
 - **erofs:**_file_ selects an EROFS image, as Linux mounts it.
 - **disk:**_file_ lists the partitions of a disk image with a GPT or MBR.
-  Press **o** on a partition to open the archive, EROFS image or FAT file
-  system it contains.
+  Press **o** on a partition to open the archive, EROFS image, FAT file
+  system or ISO 9660 image it contains.
 - **fat:**_file_ selects a FAT12, FAT16 or FAT32 image, such as a copy of an
   ESP (EFI system partition).
+- **iso:**_file_ selects an ISO 9660 image with Rock Ridge or Joliet names
+  where available.
 
 Each archive format accepts a file or a pipe, as in **tar:<(ssh host tar -C /etc
 -c .)**. A colon and a path after an archive compare a directory or an archive
 in it instead, as in **tar:app-1.0.tar:app-1.0**. Use **imaginate old.tar.gz
 new.zip** to compare archives and images without prefixes. It detects cpio,
-disk, erofs, fat, tar, uki and zip inputs.
+disk, erofs, fat, iso, tar, uki and zip inputs.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **diff**(1) to
 compare individual files.
 
