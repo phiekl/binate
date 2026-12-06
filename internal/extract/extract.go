@@ -275,10 +275,9 @@ func (d *Dir) Size(ctx context.Context, root source.Root, rel string) (int64, er
 		}
 		return st.Size, nil
 	case unix.S_IFDIR:
-		names, err := root.ReadDir(rel)
-		if err != nil {
-			return 0, nil
-		}
+		// Of the names listed, with an error those before it, as of
+		// damage after them.
+		names, _ := root.ReadDir(rel)
 		var n int64
 		for _, name := range names {
 			if d.isSelf(root, path.Join(rel, name)) {
@@ -531,9 +530,10 @@ func (w *writer) dir(fd int, base, rel, name string, e source.Entry) error {
 	defer func() { _ = unix.Close(sub) }()
 	names, err := w.root.ReadDir(rel)
 	if err != nil {
-		// Written empty, as what it holds can't be known.
+		// Written with the names listed before the error, as of damage
+		// after them, which a copy written before then keeps, or else
+		// empty, as what it holds can't be known.
 		w.failed(rel, err)
-		names = nil
 	}
 	names = slices.Clone(names)
 	slices.Sort(names)

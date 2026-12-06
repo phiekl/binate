@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -294,6 +295,55 @@ type twiceDisk struct{ source.Disk }
 func (d twiceDisk) ReadDir(rel string) ([]string, error) {
 	names, err := d.Disk.ReadDir(rel)
 	return append(names, names...), err
+}
+
+// cutDisk is a side on disk whose directories list their first name
+// alone, with an error, as of damage after it.
+type cutDisk struct{ source.Disk }
+
+func (d cutDisk) ReadDir(rel string) ([]string, error) {
+	names, err := d.Disk.ReadDir(rel)
+	if err != nil || len(names) < 2 {
+		return names, err
+	}
+	slices.Sort(names)
+	return names[:1], &os.PathError{Op: "readdir", Path: d.Path(rel), Err: unix.EUCLEAN}
+}
+
+// TestExtractListedPart checks that a directory whose listing fails after
+// some of its names is written with those, in place of a copy written
+// before, whose entries it keeps, and counted by them.
+func TestExtractListedPart(t *testing.T) {
+	src := t.TempDir()
+	if err := os.Mkdir(filepath.Join(src, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(src, "app", name), []byte(name+name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, dst := newDir(t)
+	if _, err := d.Extract(context.Background(), source.Disk(src), "app", "left/app", &Progress{}); err != nil {
+		t.Fatal(err)
+	}
+	cut := cutDisk{source.Disk(src)}
+	if n, err := d.Size(context.Background(), cut, "app"); err != nil || n != 2 {
+		t.Errorf("Size = %d, %v, want 2, of a", n, err)
+	}
+	res, err := d.Extract(context.Background(), cut, "app", "left/app", &Progress{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Entries != 2 || len(res.Failed) != 1 || !errors.Is(res.Failed[0], unix.EUCLEAN) {
+		t.Errorf("result %+v, want 2 entries and the listing failed", res)
+	}
+	if b, err := os.ReadFile(filepath.Join(dst, "left/app/a")); err != nil || string(b) != "aa" {
+		t.Errorf("left/app/a: %q, %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dst, "left/app/b")); !os.IsNotExist(err) {
+		t.Errorf("b, not listed, is there: %v", err)
+	}
 }
 
 // TestExtractWriteFails checks that failing to write removes what was

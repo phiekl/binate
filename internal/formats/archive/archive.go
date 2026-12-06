@@ -333,6 +333,9 @@ type Entry struct {
 	mark bool
 	// Err is why the entry can't be read, as a hard link to nothing.
 	Err error
+	// ListErr is why a directory's listing ends early, after the entries
+	// it has, as of damage after them, which ReadDir returns with them.
+	ListErr error
 }
 
 // ErrFollow is the error of following a symlink, which binate doesn't do
@@ -1232,7 +1235,7 @@ func (r *Root) Put(rel string, e *Entry) {
 		switch {
 		case old.mark:
 		case isDir(old) && isDir(e):
-			old.Stat, old.Err = e.Stat, e.Err
+			old.Stat, old.Err, old.ListErr = e.Stat, e.Err, e.ListErr
 			return
 		case r.stays(rel, old):
 			return
@@ -1515,6 +1518,9 @@ func (r *Root) ReadDir(rel string) ([]string, error) {
 	}
 	if !isDir(e) {
 		return nil, r.pathError("open", rel, unix.ENOTDIR)
+	}
+	if e.ListErr != nil {
+		return e.names, r.pathError("readdir", rel, e.ListErr)
 	}
 	return e.names, nil
 }

@@ -373,9 +373,10 @@ waits for it.
   in the temporary file and preserving populated directories, or all
   directories when `KeepDirectories` is enabled. `Puts` determines
   whether an entry can be placed before its contents are stored. Directories
-  are listed and their links counted. A member beneath a symlink to a
-  directory follows the link if the format permits it. Otherwise the member
-  replaces the link with a directory.
+  are listed and their links counted. If a listing fails partway through,
+  it returns the entries already read along with the error. A member beneath
+  a symlink to a directory follows the link if the format permits it.
+  Otherwise the member replaces the link with a directory.
 
   A hard link shares the target's contents and link count. Unreadable and
   directory targets produce an error, and a rejected hard link leaves the
@@ -764,15 +765,17 @@ waits for it.
   directories with restrictive modes, with no temporary entries left over.
   The session directory is skipped during recursion and rejected as a
   source, along with its contents, including when reached through a symlink.
-  Unreadable files are skipped and unreadable directories are copied empty
-  with their mode. The size estimate counts files with readable metadata
-  and skips the contents of unreadable directories. A single unreadable file
-  leaves its previous destination intact and creates no parent directories.
-  Partial reads leave no file or byte count in the result. Cancellation or
-  a write error preserves the previous destination and removes partial
-  output and newly created parent directories. A duplicate name produces
-  one error naming the failing entry. Timestamps in 1600 and 2300 are
-  preserved on file systems that support them.
+  Unreadable files are skipped. A directory with a listing error is copied
+  with the entries already listed and can replace a previous extraction.
+  The listing error is reported. The size estimate includes listed files
+  with readable metadata. A listing that fails before returning any names
+  produces an empty directory with its mode preserved. A single unreadable
+  file leaves its previous destination intact and creates no parent
+  directories. A file read that fails partway leaves no file or byte count in
+  the result. Cancellation or a write error preserves the previous
+  destination and removes partial output and newly created parent directories.
+  A duplicate name produces one error naming the failing entry. Timestamps
+  in 1600 and 2300 are preserved on file systems that support them.
 - **app extracting:** the Extract box prompts for a destination, shows
   progress while a read waits, and shows a summary until a key closes it.
   Long paths and names wrap. Esc cancels extraction and removes its output.

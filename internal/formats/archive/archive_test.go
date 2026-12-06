@@ -1163,6 +1163,28 @@ func TestLink(t *testing.T) {
 	}
 }
 
+// TestListErr checks that a directory whose listing ends early is read as
+// one, and lists the entries it has with the error.
+func TestListErr(t *testing.T) {
+	r := newRoot(t, nil)
+	r.Put("d", &Entry{Stat: stat.Stat{Mode: unix.S_IFDIR | 0o755}, ListErr: io.ErrUnexpectedEOF})
+	putFile(t, r, "d/f", "f")
+	if err := r.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := r.Stat("d"); err != nil || st.Mode != unix.S_IFDIR|0o755 {
+		t.Errorf("stat: %v, %v", st, err)
+	}
+	names, err := r.ReadDir("d")
+	var pathErr *fs.PathError
+	if !slices.Equal(names, []string{"f"}) || !errors.As(err, &pathErr) || pathErr.Op != "readdir" || pathErr.Err != io.ErrUnexpectedEOF {
+		t.Errorf("ReadDir: %q, %v", names, err)
+	}
+	if got := contents(t, r, "d/f"); got != "f" {
+		t.Errorf("d/f: %q", got)
+	}
+}
+
 // TestOpenMode checks that an opened file has the mode Stat gives, with
 // setuid, setgid and sticky, and the one git records opposite git.
 func TestOpenMode(t *testing.T) {

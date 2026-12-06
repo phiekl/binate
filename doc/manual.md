@@ -1578,16 +1578,20 @@ sides are extracted, it also shows combined totals. Press any key to close it.
 
 **binate** stages each side next to its destination under a temporary name
 such as **.binate-**_hex_. It moves the result into place once copying for
-that side finishes. If the copy fails, is cancelled before the move or produces
-no output, the previous destination stays in place. A completed replacement
-discards the previous output, even if you then cancel the second side.
+that side finishes. A write error, cancellation before the move or an
+extraction with no output leaves the previous destination in place. A
+completed replacement discards the previous output, even if you then cancel
+the second side.
 
-Extraction skips unreadable files and creates unreadable directories empty. If
-the selected file is unreadable, **binate** also removes any parent directories
-it created for that destination. The box counts read errors as they occur. The
-summary shows the count in its title and for each side, and lists the first five
-paths and their errors. A write error stops the extraction and removes the
-partial output for that side. If the other side has already finished, its output
+Extraction skips unreadable files. If a directory listing fails, extraction
+copies the entries already listed and reports the listing error. When the
+listing returns no entries, extraction creates an empty directory. This
+output can replace a previous extraction. If the selected file is unreadable,
+**binate** also removes any parent directories it created for that
+destination. The box counts read errors as they occur. The summary shows
+the count in its title and for each side, and lists the first five paths and
+their errors. A write error stops the extraction and removes the partial
+output for that side. If the other side has already finished, its output
 stays in place, and the **Unable to extract** popup gives its path.
 
 When copying a directory, **binate** extracts files, directories and symlinks
