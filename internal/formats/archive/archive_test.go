@@ -929,6 +929,35 @@ func TestReferShared(t *testing.T) {
 	}
 }
 
+// TestAbandon checks that a root abandoned, as by a format failing to
+// read it, lets go of its archive's descriptor.
+func TestAbandon(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "a.img")
+	if err := os.WriteFile(p, []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r := newRoot(t, nil)
+	if _, _, err := r.ReaderAt(f, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Refer(&Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644, Size: 4}}, 3); err != nil {
+		t.Fatal(err)
+	}
+	own := r.own
+	if own == nil {
+		t.Fatal("no descriptor held")
+	}
+	r.Abandon()
+	if _, err := own.Stat(); err == nil {
+		t.Error("open once abandoned")
+	}
+}
+
 // TestSub checks that a directory of a root as a root of its own has the
 // entries below it, with their paths in the archive, and that only a
 // directory is one.

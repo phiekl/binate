@@ -32,11 +32,16 @@ import (
 // archive.Root.Refer). Close closes blob. If p is set, Read reports to it
 // how far it has got. Extended partitions, which hold logical ones, are
 // left out.
-func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archive.Root, error) {
+func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (_ *archive.Root, err error) {
 	if p == nil {
 		p = new(archive.Progress)
 	}
 	root := archive.New(name, "disk", blob, nil)
+	defer func() {
+		if err != nil {
+			root.Abandon()
+		}
+	}()
 	ra, size, err := root.ReaderAt(r, p)
 	if err != nil {
 		return nil, err

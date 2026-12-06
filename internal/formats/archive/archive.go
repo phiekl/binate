@@ -473,11 +473,18 @@ func (c *counter) Read(b []byte) (int, error) {
 // Close closes the blob, which frees it, with the space of every root
 // read into it, and the archive's file if entries refer to it.
 func (r *Root) Close() error {
+	r.Abandon()
+	return r.blob.Close()
+}
+
+// Abandon lets go of the archive's file, which entries referring to it
+// hold, for a format whose reading fails after it has referred to the
+// archive, as the root is never closed. It leaves the blob to the caller.
+func (r *Root) Abandon() {
 	if r.own != nil {
 		release(r.own)
 		r.own = nil
 	}
-	return r.blob.Close()
 }
 
 // Refer makes e, a regular file of e.Stat.Size bytes, read its contents

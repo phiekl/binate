@@ -32,11 +32,16 @@ import (
 // If p is set, Read reports to it how far it has got. A file or directory
 // the file system's damage keeps from being read, as a cluster chain that
 // breaks, is shown as one that can't be read.
-func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archive.Root, error) {
+func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (_ *archive.Root, err error) {
 	if p == nil {
 		p = new(archive.Progress)
 	}
 	root := archive.New(name, "fat", blob, nil)
+	defer func() {
+		if err != nil {
+			root.Abandon()
+		}
+	}()
 	ra, size, err := root.ReaderAt(r, p)
 	if err != nil {
 		return nil, err

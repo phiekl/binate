@@ -399,9 +399,10 @@ waits for it.
   paths in the archive.
   An entry that refers to a range of its archive can read from the backing
   file after the original descriptor closes, and it sees in-place changes.
-  Roots that refer to the same file share a descriptor until the last root
-  closes. Tests also cover reading through a file section, from an enclosing
-  archive, after cancellation of the original read, and from a pipe's copy.
+  Roots that refer to the same file share a descriptor. It closes when the
+  last root closes or releases it after a failed read. Tests also cover
+  reading through a file section, from an enclosing archive, after
+  cancellation of the original read, and from a pipe's copy.
   `Finish` keeps the pipe's copy and frees later scratch space. An entry
   read in place exposes the live backing file's status via `Sys`, including
   through nested archives. Stored entries have no backing file status. The
