@@ -64,8 +64,9 @@ type options struct {
 	// directory is where the repository of --git is found from.
 	directory string
 	excludes  []string
-	// extractDir is where extractions may go, in a directory of the
-	// session's (see makeSessionDir), or "" if nowhere.
+	// extractDir is where extractions go, in a directory of the session's
+	// (see makeSessionDir). When it is "", extracting is off if the option
+	// is given, and a directory is made in TMPDIR if not.
 	extractDir string
 	context    int
 	verbose    int
@@ -144,7 +145,7 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 		o.excludes = append(o.excludes, p)
 	})
 	s.String(&contextLines, "unified", "U", "3", "context lines around changes")
-	s.String(&o.extractDir, "extract-dir", "X", "", "allow extracting into dir")
+	s.String(&o.extractDir, "extract-dir", "X", "", "extract into dir, not a new one in TMPDIR")
 	if o.single {
 		s.DenyEmpty("path")
 	} else {
@@ -306,11 +307,9 @@ func runParent() int {
 	p := &parent{log: log, saved: saved, editor: editor}
 	// An empty --extract-dir turns extracting off, whatever the
 	// environment says.
-	dir := o.extractDir
-	if !set.Given("extract-dir") {
-		dir = os.Getenv(extractDirEnv)
-	}
-	if dir != "" {
+	dir, chosen := extractChoice(set.Given("extract-dir"), o.extractDir)
+	switch {
+	case dir != "":
 		// When only one input is shown, the directory is named after it
 		// alone, as left@.
 		var right string
@@ -321,8 +320,24 @@ func runParent() int {
 		if err != nil {
 			return fail("%v", err)
 		}
-		defer session.remove(dir)
 		p.session = session
+	case !chosen:
+		// Without a directory for extractions, binate still starts, and
+		// the child explains why extracting is off when it is tried.
+		session, err := makeTempSessionDir(os.TempDir(), time.Now)
+		if err != nil {
+			cli.Warn(log, "extracting is off", "error", err)
+		}
+		p.session = session
+	}
+	if p.session != nil {
+		// This runs once the terminal is restored, and the path is then
+		// left on the screen.
+		defer func() {
+			if path := p.session.remove(); path != "" {
+				fmt.Fprintf(os.Stderr, "extracted into %s\n", display.Stderr(path))
+			}
+		}()
 	}
 	return p.run(in)
 }

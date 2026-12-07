@@ -69,7 +69,9 @@ type App struct {
 	// and waits for it, for Run to end without leaving it half written.
 	Extract     *extract.Dir
 	stopExtract func()
-	archives    map[archiveKey]source.Root
+	// ExtractOff says why extracting is off when Extract is nil.
+	ExtractOff string
+	archives   map[archiveKey]source.Root
 	// Styles draw the quit prompt.
 	Styles colors.Styles
 	// Header, unless IsZero, as when a side's Path is set, is shown in a

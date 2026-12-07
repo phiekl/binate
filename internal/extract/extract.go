@@ -60,6 +60,15 @@ func (d *Dir) isSelf(root source.Root, rel string) bool {
 	return unix.Lstat(root.Path(rel), &st) == nil && uint64(st.Dev) == d.dev && st.Ino == d.ino
 }
 
+// Hides reports whether the entry at rel of root, listed as e, is the
+// directory extracted to, which the tree leaves out. It is made at startup
+// and would otherwise show as a difference when a compared directory holds
+// it. Only an entry with the directory's inode number is looked up again,
+// to compare its device too.
+func (d *Dir) Hides(root source.Root, rel string, e source.Entry) bool {
+	return d.ino != 0 && e.Ino == d.ino && d.isSelf(root, rel)
+}
+
 // errInside is the error of extracting what is in the directory itself.
 var errInside = errors.New("in the session's extract directory, which is not extracted from")
 

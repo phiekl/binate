@@ -36,7 +36,10 @@ func extractable(k scan.Kind) bool {
 func (t *TreeScreen) whyNotExtract(n *scan.Node) string {
 	switch {
 	case t.app == nil || t.app.Extract == nil:
-		return "extracting needs --extract-dir or BINATE_EXTRACT_DIR"
+		if t.app != nil && t.app.ExtractOff != "" {
+			return t.app.ExtractOff
+		}
+		return "extracting is off"
 	case n == nil:
 		return "nothing is selected"
 	case !extractable(n.L.Kind) && !extractable(n.R.Kind):

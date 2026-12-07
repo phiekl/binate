@@ -8,12 +8,14 @@ import (
 	"archive/tar"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 
+	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/ptytest"
 )
 
@@ -110,27 +112,28 @@ func TestExtract(t *testing.T) {
 	}
 }
 
-// TestExtractUnset checks that without an extract directory, or with an
-// empty --extract-dir overriding BINATE_EXTRACT_DIR, extracting from the
-// Actions popup or with x says what it needs, and that a session that
-// extracts nothing leaves no directory behind.
-func TestExtractUnset(t *testing.T) {
+// TestExtractOff checks that an empty BINATE_EXTRACT_DIR, or an empty
+// --extract-dir overriding the variable, turns extracting off, that x and
+// the Actions popup then say so, and that a session that extracts nothing
+// leaves no directory behind.
+func TestExtractOff(t *testing.T) {
 	src := writeFiles(t, map[string]string{"f": "x\n"})
 	other := writeFiles(t, map[string]string{"f": "y\n"})
 	dir := t.TempDir()
+	tmp := t.TempDir()
 	for _, args := range [][]string{{src, other}, {"--extract-dir", "", src, other}} {
 		pt := ptytest.Open(t, 100, 30)
 		cmd := binate(t, args...)
-		cmd.Env = append(cmd.Env, extractDirEnv+"="+dir)
-		if len(args) == 2 {
-			cmd.Env = cmd.Env[:len(cmd.Env)-1]
+		cmd.Env = append(cmd.Env, "TMPDIR="+tmp)
+		if len(args) > 2 {
+			cmd.Env = append(cmd.Env, extractDirEnv+"="+dir)
 		}
 		pt.Start(cmd)
 		offset := pt.Wait(0, enterScreen)
 		pt.WaitScreen(100, 30, offset, "[1 contents]")
 		for _, keys := range []string{"ax", "x"} {
 			pt.Write(keys)
-			pt.WaitScreen(100, 30, offset, "extracting needs --extract-dir or BINATE_EXTRACT_DIR")
+			pt.WaitScreen(100, 30, offset, "extracting is turned off by an empty --extract-dir or BINATE_EXTRACT_DIR")
 			pt.Write("j")
 			pt.WaitScreen(100, 30, offset, "[1 contents]")
 		}
@@ -139,8 +142,10 @@ func TestExtractUnset(t *testing.T) {
 			t.Errorf("%q: exit status %d", args, code)
 		}
 	}
-	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-		t.Errorf("BINATE_EXTRACT_DIR used: %v, %v", entries, err)
+	for _, d := range []string{dir, tmp} {
+		if entries, err := os.ReadDir(d); err != nil || len(entries) != 0 {
+			t.Errorf("%s used: %v, %v", d, entries, err)
+		}
 	}
 
 	dir = t.TempDir()
@@ -153,6 +158,126 @@ func TestExtractUnset(t *testing.T) {
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Errorf("left in the extract directory: %v, %v", entries, err)
 	}
+}
+
+// TestExtractDefault checks that without --extract-dir or
+// BINATE_EXTRACT_DIR, extractions go to a new directory in TMPDIR, whose
+// path is printed on exit, escaped, and that a session that extracts
+// nothing leaves nothing there. When no directory can be made in TMPDIR,
+// binate still starts, warns, and x says why extracting is off.
+func TestExtractDefault(t *testing.T) {
+	src := writeFiles(t, map[string]string{"f": "x\n"})
+	// A line feed in the path must not reach the terminal as one.
+	tmp := filepath.Join(realTempDir(t), "new\nline")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	start := func(tmp string) (*ptytest.Term, int) {
+		pt := ptytest.Open(t, 100, 30)
+		cmd := binate(t, src, t.TempDir())
+		cmd.Env = append(withoutEnv(cmd.Env, extractDirEnv), "TMPDIR="+tmp)
+		pt.Start(cmd)
+		return pt, pt.Wait(0, enterScreen)
+	}
+
+	pt, offset := start(tmp)
+	pt.WaitScreen(100, 30, offset, "[1 left]")
+	quit(t, pt, offset, "x")
+	if code := pt.Exit(); code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+		t.Errorf("left in TMPDIR: %v, %v", entries, err)
+	}
+	if strings.Contains(pt.Output(), "extracted into") {
+		t.Error("printed a directory with nothing extracted")
+	}
+
+	pt, offset = start(tmp)
+	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
+	screen("[1 left]")
+	pt.Write("/f\r")
+	pt.Write("x")
+	screen("to │ left/f")
+	pt.Write("\r")
+	screen("any key closes")
+	pt.Write("q")
+	quit(t, pt, offset, "x")
+	if code := pt.Exit(); code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	sessions, err := filepath.Glob(filepath.Join(tmp, "binate-*"))
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions %q, %v", sessions, err)
+	}
+	name := regexp.MustCompile(`^binate-\d{6}\.\d{6}-[0-9A-Za-z]{6}$`)
+	if !name.MatchString(filepath.Base(sessions[0])) {
+		t.Errorf("session named %s", filepath.Base(sessions[0]))
+	}
+	if b, err := os.ReadFile(filepath.Join(sessions[0], "left/f")); err != nil || string(b) != "x\n" {
+		t.Errorf("left/f: %q, %v", b, err)
+	}
+	if out := pt.Output(); !strings.Contains(out, "extracted into "+display.Stderr(sessions[0])+"\r\n") {
+		t.Errorf("the session's path is not printed on exit in %q", out[strings.LastIndex(out, leaveScreen):])
+	}
+
+	pt, offset = start(filepath.Join(src, "f"))
+	screen("[1 left]")
+	pt.Write("x")
+	screen("extracting is off, as no directory could be made in TMPDIR")
+	quit(t, pt, offset, "x")
+	if code := pt.Exit(); code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if out := pt.Output(); !strings.Contains(out, "warning: extracting is off") {
+		t.Errorf("no warning in %q", out)
+	}
+}
+
+// TestExtractDefaultHidden checks that the session's directory, made at
+// startup in TMPDIR, is not shown as a difference when TMPDIR is in a
+// compared directory, and that extracting that directory still works,
+// without the session's directory in it.
+func TestExtractDefaultHidden(t *testing.T) {
+	src := writeFiles(t, map[string]string{"tmp/f": "x\n"})
+	other := writeFiles(t, map[string]string{"tmp/f": "x\n"})
+	pt := ptytest.Open(t, 100, 30)
+	cmd := binate(t, src, other)
+	cmd.Env = append(withoutEnv(cmd.Env, extractDirEnv), "TMPDIR="+filepath.Join(src, "tmp"))
+	pt.Start(cmd)
+	offset := pt.Wait(0, enterScreen)
+	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
+	if scr := screen("[1 identical]"); strings.Contains(scr, "binate-") || strings.Contains(scr, "left]") {
+		t.Errorf("the session's directory is shown:\n%s", scr)
+	}
+	pt.Write("*")
+	pt.Write("/tmp\r")
+	pt.Write("x")
+	screen("Select sides to extract")
+	pt.Write("h")
+	screen("to │ left/tmp")
+	pt.Write("\r")
+	screen("any key closes")
+	pt.Write("q")
+	quit(t, pt, offset, "x")
+	if code := pt.Exit(); code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	files, err := filepath.Glob(filepath.Join(src, "tmp/binate-*", "left/tmp/*"))
+	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "f" {
+		t.Errorf("extracted %q, %v, want only f", files, err)
+	}
+}
+
+// withoutEnv returns env without the variable name.
+func withoutEnv(env []string, name string) []string {
+	var kept []string
+	for _, kv := range env {
+		if n, _, _ := strings.Cut(kv, "="); n != name {
+			kept = append(kept, kv)
+		}
+	}
+	return kept
 }
 
 // TestExtractGit checks that a directory of a git revision is extracted

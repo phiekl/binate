@@ -20,8 +20,8 @@ spectate [options] path
 Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
 automatically, and the **spectate** symlink shows a single input on its own
-instead of comparing two. Extraction is off unless enabled, and writes to a
-directory for the session. **e** opens eligible files in your editor.
+instead of comparing two. Extraction writes to a new directory for each
+session. **e** opens eligible files in your editor.
 
 It is Linux-only, needs /proc mounted to open files, and needs a terminal: if
 stdin or stdout is not a terminal, it exits with an error before drawing
@@ -185,10 +185,11 @@ next arguments are *left* and *right* even if they start with a dash.
   paths starting with **./** or **../** and other repositories' relative
   directories are relative to it.
 
-- **-X**, **--extract-dir** *directory*: Enable extraction into a session
-  subdirectory of an existing *directory*. If you omit the option, **binate**
-  uses **BINATE_EXTRACT_DIR**. Pass an empty value to disable extraction even
-  when the variable is set. See [Extracting](#extracting).
+- **-X**, **--extract-dir** *directory*: Extract into a session subdirectory
+  of an existing *directory*. This option overrides **BINATE_EXTRACT_DIR**.
+  When neither is set, **binate** creates the session directory in
+  **TMPDIR**. Pass an empty value to disable extraction. See
+  [Extracting](#extracting).
 
 - **-h**, **--help**: Show the options and exit.
 
@@ -1439,7 +1440,7 @@ on the selected entry, each with its key:
     x  Extract  copy it into the extract directory
 
 **Extract** works like **x** in the tree and is dimmed when extraction is
-disabled (see [Extracting](#extracting)). In git mode, the commit actions
+off (see [Extracting](#extracting)). In git mode, the commit actions
 follow (see [Commits](#commits)). They are dimmed for entries with no commit
 on either side.
 
@@ -1628,12 +1629,26 @@ turn. The header above the boxes still says what the sides given are.
 
 ### Extracting
 
-Extraction copies the selected entry from a comparison side into a directory
-you choose. To enable it, point **--extract-dir** or **BINATE_EXTRACT_DIR** at
-an existing directory.
+Extraction copies the selected entry from a comparison side into the session
+directory. By default, **binate** creates that directory at startup in
+**TMPDIR**, or in **/tmp** when that is unset or empty, and names it after the
+start time as **binate-**_yymmdd_**.**_HHMMSS_**-**_XXXXXX_, for example
+**binate-261207.143012-k3Xq9Z**. The last six characters are random and keep
+sessions started in the same second apart. The name doesn't reveal the inputs,
+as other users can list **/tmp**. The directory is private. **/tmp** is often a
+tmpfs that is cleared at boot, and systemd-tmpfiles may remove old files from
+it. Move anything you want to keep. If the default directory can't be created,
+**binate** warns and starts with extraction off. Press **x** to see why.
 
-At startup, **binate** creates a session directory under _left_**@**_right_, or
-under _side_**@** for **spectate**. Each side's name comes from the
+On exit, **binate** removes an empty session directory. If it contains
+extracted entries, **binate** prints the directory's current path after
+restoring the terminal, even if the directory or its parent was renamed.
+The printed path resolves symlinks and escapes control characters.
+
+To extract somewhere else, point **--extract-dir** or **BINATE_EXTRACT_DIR** at
+an existing directory. An empty value turns extraction off. In that directory,
+**binate** creates the session directory under _left_**@**_right_, or under
+_side_**@** for **spectate**. Each side's name comes from the
 last path component of its argument, with any backend prefix removed. The work
 tree, index and empty side use **worktree**, **index** and **null**. For an
 archive selector such as **a.tar:app**, **binate** uses the last component of
@@ -1709,6 +1724,12 @@ mode gets **0644** for a file or **0755** for a directory, subject to the umask.
 Modification times are preserved where the source records them, which git
 doesn't. Extraction does not preserve ownership.
 
+The tree leaves out the session directory when a compared directory contains
+it, as when **TMPDIR** is inside an input, and it never shows as a difference.
+Creating the session directory still changes the modification time of
+**TMPDIR** itself. With **TMPDIR** inside an input, that directory can then
+show as an **mtime** difference under **--compare=+mtime**. Point **TMPDIR**
+or **--extract-dir** outside the inputs to avoid it.
 When extracting a directory that contains the session directory, **binate**
 skips the session directory. It also excludes the session directory and its
 contents as extraction sources. If that leaves neither side eligible, the
@@ -1950,7 +1971,8 @@ escapes unambiguous.
   These are enough for an ordinary command, and keep control characters out of
   the editor's name, which the error popups quote.
 
-- **BINATE_EXTRACT_DIR**: Default extraction directory. **--extract-dir**
+- **BINATE_EXTRACT_DIR**: Directory to extract into instead of a new directory
+  in **TMPDIR**. An empty value turns extraction off. **--extract-dir**
   overrides this variable, including when passed an empty value (see
   [Extracting](#extracting)).
 
@@ -1962,8 +1984,10 @@ escapes unambiguous.
 
 - **HOME**: Paths under it are shown with **~**.
 
-- **TMPDIR** sets the directory for temporary archive data. It defaults to
-  **/tmp** when unset or empty. See [Reading archives](#reading-archives).
+- **TMPDIR** sets the directory for temporary archive data and for the
+  session directory of extractions. It defaults to **/tmp** when unset or
+  empty. See [Reading archives](#reading-archives) and
+  [Extracting](#extracting).
 
 ### Colours
 
@@ -2048,8 +2072,8 @@ plus the signal's number, as the shell reports it.
 ## Process structure
 
 **binate** runs as two processes. The first, the parent, parses the arguments,
-reads **VISUAL** and **EDITOR**, creates the session directory if extraction is
-enabled, saves the terminal settings and starts the child. The child scans,
+reads **VISUAL** and **EDITOR**, creates the session directory unless extraction
+is off, saves the terminal settings and starts the child. The child scans,
 compares and draws the trees, and handles extraction. Landlock and seccomp
 restrict the child (see [Landlock](#landlock) and [Seccomp](#seccomp)). The
 parent is not restricted, which lets it run your editor and stop the job for
@@ -2082,7 +2106,7 @@ The child restricts itself with Landlock before it reads any input:
   file over the old one.
 - Rules are placed on resolved paths: a directory given through a symlink gets
   its rule where the symlink leads, since that is where Landlock looks.
-- If extraction is enabled, the child may create, write, list and remove
+- Unless extraction is off, the child may create, write, list and remove
   entries under the session directory, and rename entries within the same
   parent directory. Reading those files requires a separate read rule,
   such as one covering a compared directory that contains them. The parent

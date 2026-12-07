@@ -284,9 +284,20 @@ waits for it.
   replacing either destination. A path outside the session directory
   produces an error. In git mode, `x` extracts a directory from a revision,
   and the comparison directory is named for the revisions. The status bar
-  explains how to enable extraction when it is disabled, including when an
-  empty `--extract-dir` overrides `BINATE_EXTRACT_DIR`. An unused session
-  leaves no output. The summary lists an unreadable file and its error.
+  says extraction is turned off by an empty `BINATE_EXTRACT_DIR`, or by an
+  empty `--extract-dir` that overrides the variable, and neither then writes
+  to `TMPDIR`. An unused session leaves no output. The summary lists an
+  unreadable file and its error.
+- **Default extraction:** without `--extract-dir` or `BINATE_EXTRACT_DIR`, a
+  session that extracts nothing leaves no session directory and prints no
+  extraction path. An extracted file lands in a `binate-yymmdd.HHMMSS-XXXXXX`
+  directory in `TMPDIR`. After restoring the terminal, binate prints the
+  directory's path with any line feed escaped. If `TMPDIR` is a file,
+  binate warns and starts with extraction off. Pressing `x` explains why.
+  With `TMPDIR` a subdirectory of the left input, two otherwise identical
+  trees still compare identical under the default comparison settings.
+  The session directory isn't shown, and extracting the subdirectory
+  leaves the session directory out.
 - **Extract directories:** side names use the last path component, encoding
   bytes with `=` and truncating between escapes. Tests cover cleaned archive
   selectors with literal colons, descriptor names such as `fd:N`, and
@@ -297,7 +308,17 @@ waits for it.
   comparison directory after it has been opened. When a single side is shown,
   the comparison directory is named after that side followed by `@`. This
   keeps it apart from an input of the same name in the extract directory,
-  and quitting leaves that input in place.
+  and quitting leaves that input in place. A directory made in `TMPDIR` is
+  named for the time with six random letters and digits, private, and
+  different for two sessions started in the same second. It is removed on
+  exit only when empty. When `TMPDIR` or the session directory itself was
+  renamed during the session, the path of a kept session is the new one. A
+  moved session directory that is empty, or one that was removed, is not
+  reported. A regular file or a FIFO is rejected as `TMPDIR` at
+  once, without waiting for a writer. With `TMPDIR` ending in `link/..`, the
+  path given is where the kernel made the directory, past the symlink, not
+  the lexically cleaned path. The path of a session in an extract directory
+  is checked too.
 
 ## Package tests
 

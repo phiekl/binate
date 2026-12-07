@@ -100,15 +100,17 @@ type child struct {
 	// warnings are what reading each side's archives left out, each
 	// named, where within opened an archive in another, or nil.
 	warnings [2][]string
-	// extract is the directory of the session's extractions, if allowed.
-	extract *extract.Dir
+	// extract is the directory of the session's extractions, if allowed,
+	// and extractOff says why extracting is off when it is not.
+	extract    *extract.Dir
+	extractOff string
 }
 
 func runChild(specText string) int {
 	// The child runs no programs, but don't leave the marker around.
 	_ = os.Unsetenv(childEnv)
 
-	_, o, err := parseOptions(programName(), os.Args[1:])
+	set, o, err := parseOptions(programName(), os.Args[1:])
 	if err != nil {
 		return fail("usage: %v", err)
 	}
@@ -138,6 +140,11 @@ func runChild(specText string) int {
 		if c.extract, err = extractDir(spec.extract); err != nil {
 			return fail("%v", err)
 		}
+	} else if _, chosen := extractChoice(set.Given("extract-dir"), o.extractDir); chosen {
+		c.extractOff = "extracting is turned off by an empty --extract-dir or BINATE_EXTRACT_DIR"
+	} else {
+		// The parent warned why, which shows once binate exits.
+		c.extractOff = "extracting is off, as no directory could be made in TMPDIR"
 	}
 
 	// The terminal's signals reach the whole foreground process group,
@@ -233,6 +240,7 @@ func (c *child) run() (code int) {
 	a := app.New(c.log, t, c.client)
 	a.OpenArchive = c.openArchive
 	a.Extract = c.extract
+	a.ExtractOff = c.extractOff
 	if c.in.hasDisk() || c.in.hasWorkTree() {
 		a.Names = stat.LoadNames()
 	}
@@ -299,15 +307,11 @@ func (c *child) run() (code int) {
 			}
 		}
 		return app.NewTreeScreen(a, app.TreeConfig{
-			Styles: styles,
-			Home:   home,
-			Left:   roots[0],
-			Right:  roots[1],
-			Options: scan.Options{
-				Compare:  c.opts.compare,
-				Quick:    c.opts.quick,
-				Excludes: c.opts.excludes,
-			},
+			Styles:  styles,
+			Home:    home,
+			Left:    roots[0],
+			Right:   roots[1],
+			Options: c.scanOptions(),
 			Context: c.opts.context,
 			Single:  c.opts.single,
 		})
@@ -1169,4 +1173,15 @@ func (c *child) header() view.Header {
 		}
 	}
 	return h
+}
+
+// scanOptions returns the options of the scan the tree starts with, which
+// comparisons opened from it keep. The session's extract directory is left
+// out of it.
+func (c *child) scanOptions() scan.Options {
+	o := scan.Options{Compare: c.opts.compare, Quick: c.opts.quick, Excludes: c.opts.excludes}
+	if c.extract != nil {
+		o.Hide = c.extract.Hides
+	}
+	return o
 }

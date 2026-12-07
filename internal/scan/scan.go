@@ -376,6 +376,9 @@ type Options struct {
 	Quick bool
 	// Excludes are path.Match patterns of entry names to skip.
 	Excludes []string
+	// Hide, if set, reports whether the entry at rel of root, listed as e,
+	// is left out of the scan, as the session's extract directory is.
+	Hide func(root source.Root, rel string, e source.Entry) bool
 	// Workers is the number of entries read at once; 0 means twice the
 	// CPU count. Each worker has at most two files open.
 	Workers int
@@ -611,7 +614,11 @@ func (s *Scan) list(n *Node) {
 			if s.excluded(name) {
 				continue
 			}
-			sd, raw := readSide(root, childPath(dir, name), false)
+			p := childPath(dir, name)
+			sd, raw := readSide(root, p, false)
+			if s.opts.Hide != nil && s.opts.Hide(root, p, raw) {
+				continue
+			}
 			emu.Lock()
 			e := entries[name]
 			if e == nil {

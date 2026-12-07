@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,6 +20,17 @@ import (
 // extractDirEnv names the directory extractions go to, in place of
 // --extract-dir.
 const extractDirEnv = "BINATE_EXTRACT_DIR"
+
+// extractChoice returns the extract directory that --extract-dir names,
+// or BINATE_EXTRACT_DIR when the option isn't given, and whether either is
+// set. An empty value turns extracting off. When neither is set, the
+// session's directory is made in TMPDIR (see makeTempSessionDir).
+func extractChoice(given bool, option string) (dir string, set bool) {
+	if given {
+		return option, true
+	}
+	return os.LookupEnv(extractDirEnv)
+}
 
 // maxSideName is the most bytes of a side's name, encoded, in the name of
 // the directory of its comparison, two of which, and an @, fit a name.
@@ -105,14 +117,20 @@ func encodeName(s string, max int) string {
 	return b.String()
 }
 
-// sessionDir is the directory of a session's extractions, in that of its
-// comparison, in the extract directory.
+// sessionDir is the directory of a session's extractions.
 type sessionDir struct {
-	// outer is the directory of the comparison, and f the session's, in
-	// it, named name.
-	outer *os.File
-	f     *os.File
-	name  string
+	// parent is the directory the session's directory is in, and f the
+	// session's directory, which is named name in parent.
+	parent *os.File
+	f      *os.File
+	name   string
+	// path is the session directory's path when it was made. On exit, the
+	// path is read again from f, and this is only used if that fails.
+	path string
+	// top is the extract directory given by --extract-dir or
+	// BINATE_EXTRACT_DIR, which holds parent. It is "" for a directory
+	// made in TMPDIR, which has no parent of its own to remove.
+	top string
 }
 
 // sessionTries is how many times a session's directory is named for the
@@ -132,16 +150,11 @@ const sessionTries = 20
 // basename, where any @ is written as =40. Without it, the session could
 // end up inside the input being viewed, when the input sits in dir.
 func makeSessionDir(dir, left, right string, now func() time.Time) (*sessionDir, error) {
-	top, err := os.Open(dir)
+	top, err := openDirPath(dir)
 	if err != nil {
 		return nil, fmt.Errorf("the extract directory: %w", err)
 	}
 	defer func() { _ = top.Close() }()
-	if info, err := top.Stat(); err != nil {
-		return nil, fmt.Errorf("the extract directory: %w", err)
-	} else if !info.IsDir() {
-		return nil, fmt.Errorf("the extract directory %s: not a directory", dir)
-	}
 	outerName := left + "@" + right
 	var outer *os.File
 	var name string
@@ -181,7 +194,75 @@ func makeSessionDir(dir, left, right string, now func() time.Time) (*sessionDir,
 		_ = outer.Close()
 		return nil, fmt.Errorf("opening %s: %w", filepath.Join(dir, outerName, name), err)
 	}
-	return &sessionDir{outer: outer, f: f, name: name}, nil
+	return &sessionDir{parent: outer, f: f, name: name, path: dirPath(f, filepath.Join(dir, outerName, name)), top: dir}, nil
+}
+
+// tempSuffix holds the characters of the random part of the name of a
+// session directory made in TMPDIR.
+const tempSuffix = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// tempTries is how many random names makeTempSessionDir tries before
+// giving up.
+const tempTries = 100
+
+// makeTempSessionDir creates the directory for this session's extractions
+// in dir, which is TMPDIR when no extract directory is given. It is named
+// binate-yymmdd.HHMMSS-XXXXXX after the time now gives, with six random
+// letters and digits that keep sessions started in the same second apart.
+// The name tells nothing of the inputs, as dir is usually shared with
+// other users. The directory is new and private, and it is opened without
+// following a symlink.
+func makeTempSessionDir(dir string, now func() time.Time) (*sessionDir, error) {
+	top, err := openDirPath(dir)
+	if err != nil {
+		return nil, fmt.Errorf("the temporary directory: %w", err)
+	}
+	prefix := "binate-" + now().Format("060102.150405") + "-"
+	var name string
+	for try := 1; ; try++ {
+		b := []byte(prefix)
+		for range 6 {
+			b = append(b, tempSuffix[rand.IntN(len(tempSuffix))])
+		}
+		name = string(b)
+		err := unix.Mkdirat(int(top.Fd()), name, 0o700)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, unix.EEXIST) || try == tempTries {
+			_ = top.Close()
+			return nil, fmt.Errorf("creating %s: %w", filepath.Join(dir, name), err)
+		}
+	}
+	f, err := openDirAt(top, name)
+	if err != nil {
+		_ = top.Close()
+		return nil, fmt.Errorf("opening %s: %w", filepath.Join(dir, name), err)
+	}
+	return &sessionDir{parent: top, f: f, name: name, path: dirPath(f, filepath.Join(dir, name))}, nil
+}
+
+// openDirPath opens the directory at path only to create and remove
+// entries in it. It is opened with O_PATH, which doesn't wait for a writer
+// the way opening a FIFO for reading does, and O_DIRECTORY refuses
+// anything but a directory at once.
+func openDirPath(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
+// dirPath returns the path the kernel gives for the open directory f. It
+// can differ from the path it was opened by, as when that path holds a
+// symlink followed by "..", which filepath.Join removes without following
+// the symlink. If the kernel gives no path, fallback is returned.
+func dirPath(f *os.File, fallback string) string {
+	if p, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", f.Fd())); err == nil && filepath.IsAbs(p) {
+		return p
+	}
+	return fallback
 }
 
 // openDirAt opens the directory name in dir, not following a symlink.
@@ -193,18 +274,42 @@ func openDirAt(dir *os.File, name string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), name), nil
 }
 
-// remove removes the session's directory if empty, and then the
-// comparison's if empty too, as when nothing was extracted.
-func (s *sessionDir) remove(top string) {
-	defer func() { _ = s.outer.Close() }()
-	_ = s.f.Close()
-	if unix.Unlinkat(int(s.outer.Fd()), s.name, unix.AT_REMOVEDIR) != nil {
-		return
+// remove removes the session's directory if it is empty, as when nothing
+// was extracted. With an extract directory given, it then removes the
+// comparison's directory too if that is empty. It returns the session
+// directory's path if it was kept, or "" if not.
+func (s *sessionDir) remove() (kept string) {
+	defer func() { _ = s.parent.Close() }()
+	defer func() { _ = s.f.Close() }()
+	if err := unix.Unlinkat(int(s.parent.Fd()), s.name, unix.AT_REMOVEDIR); err != nil {
+		if errors.Is(err, unix.ENOENT) && !s.movedWithEntries() {
+			return ""
+		}
+		// The path is read now, as the directory may have been moved
+		// since it was made, with what was extracted into it.
+		return dirPath(s.f, s.path)
 	}
-	// By its name, which another session may have replaced since: as it
-	// is only removed if empty, no harm is done then.
-	if t, err := os.Open(top); err == nil {
-		_ = unix.Unlinkat(int(t.Fd()), filepath.Base(s.outer.Name()), unix.AT_REMOVEDIR)
+	if s.top == "" {
+		return ""
+	}
+	// The comparison's directory is removed by its name, which another
+	// session may have replaced since. It is only removed if empty, and
+	// no harm is done then.
+	if t, err := openDirPath(s.top); err == nil {
+		_ = unix.Unlinkat(int(t.Fd()), filepath.Base(s.parent.Name()), unix.AT_REMOVEDIR)
 		_ = t.Close()
 	}
+	return ""
+}
+
+// movedWithEntries reports whether the session's directory, no longer
+// found by its name, was moved elsewhere rather than removed, and holds
+// entries, as what was extracted into it.
+func (s *sessionDir) movedWithEntries() bool {
+	var st unix.Stat_t
+	if unix.Fstat(int(s.f.Fd()), &st) != nil || st.Nlink == 0 {
+		return false
+	}
+	names, _ := s.f.Readdirnames(1)
+	return len(names) > 0
 }

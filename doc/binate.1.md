@@ -20,11 +20,11 @@ spectate [options] path
 Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
 automatically, and the **spectate** symlink shows a single input on its own
-instead of comparing two. Extraction is off unless enabled, and writes to a
-directory for the session. **e** opens eligible files in your editor. Scanning,
-comparing and drawing run in a child process. Where available, Landlock
-restricts the child's writes to the session directory and prevents it from
-running programs, within the kernel's limits.
+instead of comparing two. Extraction writes to a new directory for each
+session. **e** opens eligible files in your editor. Scanning, comparing and
+drawing run in a child process. Where available, Landlock restricts the
+child's writes to the session directory and prevents it from running programs,
+within the kernel's limits.
 
 Without **-g**, either input can be a directory, **/dev/null** for an empty
 tree, or one of the following.
@@ -92,10 +92,12 @@ See [**binate-manual**(7)](manual.md) for the full reference.
   repository, as **git diff --cached** does.
 - **-C**, **--directory** *directory*: With **-g**, find the repository from
   *directory*, as **git -C** does.
-- **-X**, **--extract-dir** *directory*: Enable extraction with **x** or from
-  the Actions popup. Each session gets a subdirectory of *directory* named
-  using the sides and the start time. Pass an empty value to disable
-  extraction.
+- **-X**, **--extract-dir** *directory*: Extract with **x** or from the
+  Actions popup into a subdirectory of *directory*, named using the sides and
+  the start time, instead of a new directory
+  **binate-**_yymmdd_**.**_HHMMSS_**-**_XXXXXX_ in **TMPDIR**. The path of a
+  session directory holding extractions is printed on exit. Pass an empty
+  value to disable extraction.
 - **-h**, **--help**: Show the options and exit.
 - **-v**, **--verbose**: Write debug messages to stderr, including the Landlock
   ABI in effect. Repeat for more.
@@ -175,13 +177,15 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **NO_COLOR**: If set and not empty, turns colour off.
 - **COLORTERM**, **TERM**: Whether to use truecolour backgrounds.
 - **VISUAL**, **EDITOR**: The editor **e** runs.
-- **BINATE_EXTRACT_DIR**: Default extraction directory. **--extract-dir**
-  overrides this variable, including when passed an empty value.
+- **BINATE_EXTRACT_DIR**: Directory to extract into instead of a new
+  directory in **TMPDIR**. An empty value disables extraction.
+  **--extract-dir** overrides this variable, including when passed an empty
+  value.
 - **BINATE_DICT_LIMIT**: The largest dictionary, or window, a stream compressed
   with xz, lzma or zstd may declare, as **256M**, or **0** for no limit. The
   default is **128M**.
-- **TMPDIR** sets the directory for temporary archive data. It defaults to
-  **/tmp**.
+- **TMPDIR** sets the directory for temporary archive data and for the
+  session directory of extractions. It defaults to **/tmp**.
 
 ## Exit status
 

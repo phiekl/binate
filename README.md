@@ -14,7 +14,7 @@ It highlights differences in file contents and metadata and shows text changes
 line by line.
 
 Open a subdirectory or nested archive as a comparison of its own, follow a file
-through its git history, or enable extraction to copy selected entries to disk.
+through its git history, or extract selected entries to disk.
 
 ## Features
 
@@ -135,21 +135,24 @@ with the other release's directly.
           change to initrd-release"
      width="800">
 
-Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to enable extraction. Press `x`
-in the tree or choose **Extract** from the Actions popup (`a`) to copy entries
-from an archive, a git revision or a directory. Each session writes its output
-to its own subdirectory, under a directory named for the two sides.
+Press `x` in the tree or choose **Extract** from the Actions popup (`a`) to copy
+entries from an archive, a git revision or a directory. By default, each
+session writes its output to a new private directory in `TMPDIR`. If you
+extract anything, binate prints the directory's path on exit.
+Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to extract into a directory of
+your own instead, where each session gets a subdirectory under a directory
+named for the two sides.
 
 ### Read-only, escaped output and Landlock sandbox
 
-binate never changes files itself, except to extract entries into a directory
-you name. Press `e` to open a file in your editor. Control characters, bidi
-overrides and invisible characters in names and contents are shown escaped,
-never sent to the terminal. Landlock prevents the process that reads files from
-writing files elsewhere or running programs, and restricts network access.
-With `-g`, it also prevents reads outside the repository. A seccomp filter
-keeps that process from typing into the terminal as if from the keyboard, which
-Landlock doesn't cover.
+binate never changes files itself, except to extract entries into the
+session's directory. Press `e` to open a file in your editor. Control
+characters, bidi overrides and invisible characters in names and contents are
+shown escaped, never sent to the terminal. Landlock prevents the process that
+reads files from writing files elsewhere or running programs, and restricts
+network access. With `-g`, it also prevents reads outside the repository. A
+seccomp filter keeps that process from typing into the terminal as if from the
+keyboard, which Landlock doesn't cover.
 
 ### Editor and terminal integration
 

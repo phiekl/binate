@@ -9,9 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestEncodeName(t *testing.T) {
@@ -89,7 +92,7 @@ func TestSideName(t *testing.T) {
 // comparison, shared, never reused, never through a symlink, and removed
 // once empty, with the comparison's once it is.
 func TestSessionDir(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	start := time.Date(2026, 11, 26, 14, 30, 12, 123e6, time.Local)
 	// A clock stopped at start, or one going on from it.
 	stopped := func() time.Time { return start }
@@ -119,8 +122,12 @@ func TestSessionDir(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "l@r/261126.143012.124/f"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a.remove(dir)
-	b.remove(dir)
+	if kept := a.remove(); kept != "" {
+		t.Errorf("an empty session reported as kept at %s", kept)
+	}
+	if kept, want := b.remove(), filepath.Join(dir, "l@r/261126.143012.124"); kept != want {
+		t.Errorf("a session with a file kept at %q, want %q", kept, want)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "l@r/261126.143012.123")); !os.IsNotExist(err) {
 		t.Errorf("empty session kept: %v", err)
 	}
@@ -131,7 +138,7 @@ func TestSessionDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.remove(dir)
+	c.remove()
 	if _, err := os.Stat(filepath.Join(dir, "x@y")); !os.IsNotExist(err) {
 		t.Errorf("empty comparison kept: %v", err)
 	}
@@ -153,7 +160,7 @@ func TestSessionDir(t *testing.T) {
 	if info, err := os.Lstat(filepath.Join(dir, "x@y/261126.143012.123")); err != nil || !info.IsDir() {
 		t.Errorf("with the comparison's removed: %v, %v", info, err)
 	}
-	d.remove(dir)
+	d.remove()
 
 	// A session showing one side is named after that side with an @ added.
 	// An empty directory with the side's own name already sits in dir, as
@@ -169,7 +176,7 @@ func TestSessionDir(t *testing.T) {
 	if info, err := os.Lstat(filepath.Join(dir, "x@/261126.143012.123")); err != nil || !info.IsDir() {
 		t.Errorf("of one side: %v, %v", info, err)
 	}
-	e.remove(dir)
+	e.remove()
 	if entries, err := os.ReadDir(filepath.Join(dir, "x")); err != nil || len(entries) != 0 {
 		t.Errorf("the side's own directory: %v, %v", entries, err)
 	}
@@ -184,7 +191,7 @@ func TestSessionDir(t *testing.T) {
 	if e, err := makeSessionDir(dir, "y.tar", "", stopped); err != nil {
 		t.Errorf("of an archive in the extract directory: %v", err)
 	} else {
-		e.remove(dir)
+		e.remove()
 	}
 
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "s@t")); err != nil {
@@ -200,4 +207,139 @@ func TestSessionDir(t *testing.T) {
 	if _, err := makeSessionDir(file, "l", "r", stopped); err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Errorf("in a file: %v", err)
 	}
+}
+
+// TestTempSessionDir checks the directory made in TMPDIR when no extract
+// directory is given. It is named for the time with a random suffix, it is
+// private, and it is removed on exit only when empty. The path of a kept
+// session is read on exit, after TMPDIR was renamed.
+func TestTempSessionDir(t *testing.T) {
+	dir := realTempDir(t)
+	tmp := filepath.Join(dir, "tmp")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 7, 14, 30, 12, 0, time.Local)
+	now := func() time.Time { return start }
+	name := regexp.MustCompile(`^binate-261207\.143012-[0-9A-Za-z]{6}$`)
+	a, err := makeTempSessionDir(tmp, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := makeTempSessionDir(tmp, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*sessionDir{a, b} {
+		if !name.MatchString(s.name) || s.path != filepath.Join(tmp, s.name) {
+			t.Errorf("named %q at %q", s.name, s.path)
+		}
+		if info, err := os.Lstat(s.path); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v, %v", s.name, info, err)
+		}
+	}
+	if a.name == b.name {
+		t.Errorf("two sessions share %s", a.name)
+	}
+	if err := os.WriteFile(filepath.Join(b.path, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if kept := a.remove(); kept != "" {
+		t.Errorf("an empty session reported as kept at %s", kept)
+	}
+	moved := filepath.Join(dir, "moved")
+	if err := os.Rename(tmp, moved); err != nil {
+		t.Fatal(err)
+	}
+	if kept, want := b.remove(), filepath.Join(moved, b.name); kept != want {
+		t.Errorf("a session with a file kept at %q, want %q", kept, want)
+	}
+	entries, err := os.ReadDir(moved)
+	if err != nil || len(entries) != 1 || entries[0].Name() != b.name {
+		t.Errorf("left in the temporary directory: %v, %v", entries, err)
+	}
+
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := makeTempSessionDir(file, now); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("in a file: %v", err)
+	}
+	// A FIFO is refused at once, without waiting for a writer.
+	fifo := filepath.Join(dir, "fifo")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := makeTempSessionDir(fifo, now); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("in a FIFO: %v", err)
+	}
+
+	// The path given is where the directory really is. Here the kernel
+	// follows link before "..", and the directory is made in real, not in
+	// dir, where removing link/.. from the path lexically would point.
+	if err := os.MkdirAll(filepath.Join(dir, "real/inner"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real/inner", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	c, err := makeTempSessionDir(filepath.Join(dir, "link")+"/..", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "real", c.name); c.path != want {
+		t.Errorf("through link/.., path %q, want %q", c.path, want)
+	}
+	if kept := c.remove(); kept != "" {
+		t.Errorf("an empty session reported as kept at %s", kept)
+	}
+}
+
+// TestTempSessionDirMoved checks that a session's directory moved during
+// the session is reported on exit at its new path when it holds what was
+// extracted, and not at all when it is empty or was removed.
+func TestTempSessionDirMoved(t *testing.T) {
+	dir := realTempDir(t)
+	now := time.Now
+	newSession := func() *sessionDir {
+		t.Helper()
+		s, err := makeTempSessionDir(dir, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	full, empty, gone := newSession(), newSession(), newSession()
+	if err := os.WriteFile(filepath.Join(full.path, "f"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []*sessionDir{full, empty} {
+		if err := os.Rename(s.path, s.path+".moved"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(gone.path); err != nil {
+		t.Fatal(err)
+	}
+	if kept, want := full.remove(), full.path+".moved"; kept != want {
+		t.Errorf("a moved session with a file kept at %q, want %q", kept, want)
+	}
+	if kept := empty.remove(); kept != "" {
+		t.Errorf("a moved empty session reported as kept at %s", kept)
+	}
+	if kept := gone.remove(); kept != "" {
+		t.Errorf("a removed session reported as kept at %s", kept)
+	}
+}
+
+// realTempDir returns a temporary directory for a test by the path the
+// kernel gives for it, with any symlink in TMPDIR resolved.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
