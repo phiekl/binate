@@ -29,8 +29,14 @@ import (
 // archive.Root.ReaderAt). The contents of its files are written to blob
 // after, all after what blob holds of the archives read into it before,
 // and Close closes it. If p is set, Read reports to it how far it has
-// got. A file whose data is on an extra device, which binate isn't given,
-// or of a feature not read, is shown as one that can't be read.
+// got.
+//
+// Read treats an image with extra devices as flattened. It reads device
+// data from the ranges in the device table, including any padding in
+// those ranges. It marks a regular file unreadable if its extra device
+// has no address, the input ends before the file's device data can be
+// read, or its contents use an unsupported EROFS feature. An unsupported
+// feature in an inode itself makes Read fail.
 func Read(r io.Reader, blob *os.File, name string, p *archive.Progress) (*archive.Root, error) {
 	if p == nil {
 		p = new(archive.Progress)
@@ -131,14 +137,14 @@ func newEntry(st *goerofs.Stat) *archive.Entry {
 	return e
 }
 
-// store stores the contents of the regular file at name. A file that
-// can't be read for what binate lacks, as an extra device, is marked as
-// one that can't be read.
+// store copies a regular file's contents into the blob. It marks the file
+// unreadable if its extra device data is unavailable or its contents use
+// an unsupported EROFS feature.
 func store(root *archive.Root, f fs.File, name string, e *archive.Entry) error {
 	err := root.Store(e, f)
 	switch {
 	case errors.Is(err, goerofs.ErrNoDevice):
-		e.Err = errors.New("its data is on an extra device of the image, which binate doesn't read")
+		e.Err = errors.New("its data is on an extra device that the image doesn't hold")
 	case errors.Is(err, goerofs.ErrNotImplemented):
 		e.Err = fmt.Errorf("its data uses an unsupported EROFS feature: %w", err)
 	case err != nil:

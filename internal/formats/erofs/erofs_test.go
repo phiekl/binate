@@ -8,6 +8,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -305,7 +306,9 @@ func TestReadPipe(t *testing.T) {
 }
 
 // TestReadExtraDevice checks that the files of an image whose data is on
-// an extra device can't be read, while the rest is shown.
+// an extra device can't be read, while the rest is shown, and that they
+// are read when the device follows the image in the same file, at the
+// address its device table gives, as in a flattened image.
 func TestReadExtraDevice(t *testing.T) {
 	needMkfs(t)
 	dir := t.TempDir()
@@ -334,6 +337,30 @@ func TestReadExtraDevice(t *testing.T) {
 	}
 	if _, err := root.Open("sub/file", false); err == nil || !strings.Contains(err.Error(), "extra device") {
 		t.Errorf("opening sub/file: %v", err)
+	}
+
+	// The device's unified address, in blocks, is in its slot of the
+	// device table, which the super block gives the place of.
+	dev, err := os.ReadFile(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	le := binary.LittleEndian
+	sb := data[1024:]
+	if n := le.Uint16(sb[86:]); n != 1 {
+		t.Fatalf("%d extra devices", n)
+	}
+	slot := data[int(le.Uint16(sb[88:]))*128:]
+	start := int(le.Uint32(slot[68:])) << sb[12]
+	if start == 0 {
+		t.Skip("mkfs.erofs gave the device no unified address")
+	}
+	if start < len(data) {
+		t.Fatalf("device at %d in an image of %d bytes", start, len(data))
+	}
+	flat := append(append(data, make([]byte, start-len(data))...), dev...)
+	if got, want := contents(t, read(t, flat), "sub/file"), strings.Repeat("data", 5000); got != want {
+		t.Errorf("sub/file of the flattened image: %d bytes, want %d", len(got), len(want))
 	}
 }
 

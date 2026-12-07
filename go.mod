@@ -9,7 +9,7 @@ require (
 	golang.org/x/text v0.39.0
 	pxy.se/go/compress v0.1.0
 	pxy.se/go/diskpart v0.1.0
-	pxy.se/go/erofs v0.2.0
+	pxy.se/go/erofs v0.2.1
 	pxy.se/go/fatfs v0.1.0
 	pxy.se/go/initrd v0.2.0
 	pxy.se/go/iso9660 v0.1.0

@@ -828,10 +828,17 @@ its tree as Linux mounts it, each file's contents decompressed.
 
 **binate** reads uncompressed files and files compressed with lz4, lzma,
 deflate or zstd. It supports fragments, tail packing, deduplicated data,
-48-bit block addresses and compressed metadata. An unsupported incompatible
-feature or a bad superblock checksum prevents the image from opening. When a
-regular file needs an extra device or uses an unsupported compression mapping,
-**binate** marks it unreadable and shows the rest of the image.
+48-bit block addresses and compressed metadata. An image with a bad superblock
+checksum or an unsupported feature marked incompatible fails to open.
+
+When the device table lists extra devices, **binate** treats the input as a
+flattened image, as Linux does when it mounts an image without its extra
+devices. It reads device data from the ranges in the table, including any
+padding within those ranges when the input is larger than the image, as a
+partition can be. **binate** marks a regular file unreadable if its extra device
+has no address, if the input ends before the file's device data can be read, or
+if the file uses an unsupported compression mapping. It still shows the rest of
+the image.
 
 **binate** keeps the image's filenames, modes, numeric owners and mtimes,
 including nanoseconds. Entries that share an inode appear as hard links.

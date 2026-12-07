@@ -502,7 +502,8 @@ waits for it.
   links, symlink targets and device numbers are kept, and mtimes to the
   nanosecond. Names that aren't valid UTF-8 keep their bytes, for a
   directory, a file and a symlink, whose contents and target are read. A file
-  whose data is on an extra device is shown, but can't be opened.
+  on a missing extra device is listed but unreadable, and its contents are read
+  when the input holds the device data at the address in the device table.
 
   An image from a file and from a pipe read the same, with progress reaching
   the size of a pipe. Reading stops once the source is stopped, and rejects
