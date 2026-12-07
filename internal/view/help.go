@@ -111,9 +111,13 @@ var statusHelp = []HelpLine{
 
 // TreeHelpFor returns the tree view's keys, with Esc going back once
 // nothing else is left to close if back is set, and the letters of a git
-// status if statuses is.
-func TreeHelpFor(back, statuses bool) []HelpLine {
+// status if statuses is. When single is set, the tree shows one side on
+// its own, and the keys for comparing and the list of marks are left out.
+func TreeHelpFor(back, statuses, single bool) []HelpLine {
 	lines := append([]HelpLine{}, TreeHelp...)
+	if single {
+		lines = singleHelp(lines, singleTree)
+	}
 	if back {
 		for i, l := range lines {
 			if l.Text == treeEsc {
@@ -142,8 +146,13 @@ var TextHelp = []HelpLine{
 }
 
 // DiffHelp returns the diff view's keys, with Esc going back to the tree.
-func DiffHelp() []HelpLine {
+// When single is set, the file is shown on its own, and the keys for
+// comparing and the list of marks are left out.
+func DiffHelp(single bool) []HelpLine {
 	lines := append([]HelpLine{}, diffHelp...)
+	if single {
+		lines = singleHelp(lines, singleDiff)
+	}
 	for i, l := range lines {
 		if l.Text == "exit binate" {
 			return append(lines[:i:i], append([]HelpLine{key("return to the tree", "Esc")}, lines[i:]...)...)
@@ -177,6 +186,52 @@ var diffHelp = []HelpLine{
 	key("changed line", "|"),
 	key("line on the left side only", "-"),
 	key("line on the right side only", "+"),
+}
+
+// singleTree and singleDiff list the rows of TreeHelp and diffHelp that
+// change when a single side is shown on its own. Each maps a row's text to
+// the text shown instead, or to "" when the row is left out. The keys must
+// match the rows exactly, which TestSingleHelp checks.
+var (
+	singleTree = map[string]string{
+		"show or hide identical entries, in a filter too": "",
+		"next difference":                                           "",
+		"previous difference":                                       "",
+		"choose what to compare":                                    "",
+		"compare the files, or expand a directory":                  "show the file, or expand a directory",
+		"open a directory or an archive as a comparison of its own": "open a directory or an archive in a view of its own",
+		"filter by name (switch mode with Tab)":                     "filter by name",
+	}
+	singleDiff = map[string]string{
+		"next change":                       "",
+		"previous change":                   "",
+		"full file or changes with context": "",
+		"edit a side in $VISUAL or $EDITOR": "edit the file in $VISUAL or $EDITOR",
+		"show, compare or count the commit that last changed a side (git)": "show, compare or count the commit that last changed the file (git)",
+	}
+)
+
+// singleHelp returns lines with the changes in texts applied, for a side
+// shown on its own. It also drops the list of comparison marks, which
+// comes after the last row of keys.
+func singleHelp(lines []HelpLine, texts map[string]string) []HelpLine {
+	var out []HelpLine
+	for _, l := range lines {
+		if l.Text == "Comparison marks" {
+			// Drop the blank row before the heading too.
+			return out[:len(out)-1]
+		}
+		text, ok := texts[l.Text]
+		switch {
+		case !ok:
+		case text == "":
+			continue
+		default:
+			l.Text = text
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // helpRule separates Help's columns, as in the tree's file stats.

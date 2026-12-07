@@ -25,7 +25,7 @@ import (
 // newHash, linked to the line its GNU coreutils command prints.
 func checksum(key rune, name string, newHash func() hash.Hash) action {
 	return action{
-		key: key, name: name, what: "checksum of each side",
+		key: key, name: name, what: "checksum of each side", whatOne: "checksum of the file",
 		accepts: func(k scan.Kind) bool { return k == scan.File },
 		needs:   "a regular file",
 		cache:   true,

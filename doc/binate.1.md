@@ -13,16 +13,18 @@ binate [options] left right
 binate -g [-C directory] [options] [left [right]]
 agitate [-C directory] [options] [left [right]]
 imaginate [options] left right
+spectate [options] path
 ```
 
 **binate** shows two directory trees side by side and marks their differences.
 Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
-automatically. Extraction is off unless enabled, and writes to a directory for
-the session. **e** opens eligible files in your editor. Scanning, comparing and
-drawing run in a child process. Where available, Landlock restricts the child's
-writes to the session directory and prevents it from running programs, within
-the kernel's limits.
+automatically, and the **spectate** symlink shows a single input on its own
+instead of comparing two. Extraction is off unless enabled, and writes to a
+directory for the session. **e** opens eligible files in your editor. Scanning,
+comparing and drawing run in a child process. Where available, Landlock
+restricts the child's writes to the session directory and prevents it from
+running programs, within the kernel's limits.
 
 Without **-g**, either input can be a directory, **/dev/null** for an empty
 tree, or one of the following.
@@ -55,6 +57,12 @@ disk, erofs, fat, iso, tar, uki and zip inputs.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **diff**(1) to
 compare individual files.
 
+**spectate** shows a single input on its own, in one box without marks, as in
+**spectate rootfs.erofs**. It accepts the same inputs as **imaginate**. It
+rejects **/dev/null**, a file that is not an archive, and the options for
+comparing and for git mode, which are **-g**, **--cached**, **-C**, **-c**,
+**-q** and **-U**.
+
 See [**binate-manual**(7)](manual.md) for the full reference.
 
 ## Options
@@ -86,7 +94,7 @@ See [**binate-manual**(7)](manual.md) for the full reference.
   *directory*, as **git -C** does.
 - **-X**, **--extract-dir** *directory*: Enable extraction with **x** or from
   the Actions popup. Each session gets a subdirectory of *directory* named
-  using the two sides and the start time. Pass an empty value to disable
+  using the sides and the start time. Pass an empty value to disable
   extraction.
 - **-h**, **--help**: Show the options and exit.
 - **-v**, **--verbose**: Write debug messages to stderr, including the Landlock

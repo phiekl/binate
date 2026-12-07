@@ -32,6 +32,9 @@ type ReadConfig struct {
 	// place of ending the loop, once the error popup is closed, or once
 	// Read is done after Esc called Cancel, which makes it stop early.
 	Back, Cancel func()
+	// Single is set when Left is read to be shown on its own, without
+	// Right.
+	Single bool
 }
 
 // ReadError is why reading side Side, 0 for the left and 1 for the right,
@@ -103,7 +106,7 @@ func (r *ReadScreen) Tick() time.Duration {
 	case r.err == nil:
 		r.app.Main = r.cfg.Next()
 		if r.cfg.Warnings != nil {
-			if title, texts := warningTexts(r.cfg.Warnings()); title != "" {
+			if title, texts := warningTexts(r.cfg.Warnings(), r.cfg.Single); title != "" {
 				r.app.ShowError(title, texts...)
 			}
 		}
@@ -113,7 +116,9 @@ func (r *ReadScreen) Tick() time.Duration {
 		title, err := "Unable to read", r.err
 		var re *ReadError
 		if errors.As(r.err, &re) {
-			title = [2]string{"Unable to read the left side", "Unable to read the right side"}[re.Side]
+			if !r.cfg.Single {
+				title = [2]string{"Unable to read the left side", "Unable to read the right side"}[re.Side]
+			}
 			err = re.Err
 		}
 		texts := errorTexts(err)
@@ -139,9 +144,13 @@ func (r *ReadScreen) Tick() time.Duration {
 }
 
 // warningTexts returns the title and texts of the popup of warnings, of
-// each side, the left first, or "" if there are none.
-func warningTexts(w [2][]string) (string, []string) {
+// each side, the left first, or "" if there are none. When single is set,
+// only the left side is shown, and its warnings are listed without naming
+// a side.
+func warningTexts(w [2][]string, single bool) (string, []string) {
 	switch {
+	case single && len(w[0]) > 0:
+		return [2]string{"Warning", "Warnings"}[min(len(w[0]), 2)-1], w[0]
 	case len(w[0]) > 0 && len(w[1]) > 0:
 		var texts []string
 		for i, side := range [2]string{"On the left, ", "On the right, "} {
@@ -162,6 +171,7 @@ func (r *ReadScreen) Draw(s *term.Screen) {
 	st := r.cfg.Status()
 	st.Elapsed = time.Since(r.start)
 	st.Failed = r.Err() != nil
+	st.Single = r.cfg.Single
 	view.DrawRead(s, r.cfg.Styles, r.cfg.Home, r.cfg.Left, r.cfg.Right, st)
 }
 

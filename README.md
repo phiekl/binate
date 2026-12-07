@@ -117,7 +117,9 @@ directly from their images. It decompresses zisofs files into the temporary
 file. It also copies ISO 9660 files there if tracking their locations would
 exceed the image's 64 MiB metadata budget. If an image comes from a pipe,
 binate copies the whole image to the temporary file first. Run binate as
-`imaginate` to detect formats automatically and omit the prefixes.
+`imaginate` to detect formats automatically and omit the prefixes, or as
+`spectate` to show a single directory, archive or image on its own instead of
+comparing two.
 
 Append `:path` to an archive argument to compare a directory inside it, as in
 `tar:app-1.0.tar.gz:app-1.0`. The path can also name a nested archive.
@@ -267,6 +269,12 @@ Compare two releases by selecting the versioned directory in each tarball:
 $ imaginate app-1.0.tar.gz:app-1.0 app-1.1.tar.gz:app-1.1
 ```
 
+Show an initrd on its own, without comparing it to anything:
+
+```
+$ spectate /boot/initrd.img
+```
+
 Press `?` to list the current screen's key bindings, or run `binate --help` to
 list command-line options. [binate(1)](doc/binate.1.md) summarises both, and the
 [manual](doc/manual.md) describes everything in detail.
@@ -282,7 +290,7 @@ binate runs unprotected. `-v` reports the Landlock ABI in effect; see the
 ## Building and testing
 
 ```
-make            # build/binate and its build/agitate and build/imaginate links
+make            # build/binate and its agitate, imaginate and spectate links
 make test       # unit and end-to-end tests
 make vet        # go vet
 make man        # the man pages in build/man/, requires go-md2man
@@ -293,14 +301,14 @@ staticcheck ./...
 The build targets x86-64-v3 CPUs (roughly 2013 and later) by default.
 `make GOAMD64=v1` can be used for older CPUs. binate needs a 64-bit platform, as
 x86-64 or arm64, and a 32-bit build stops with an error saying so. Install
-`agitate` and `imaginate` as symlinks to `binate`, as in the build directory.
-Use `agitate` to compare git revisions without `-g` and `imaginate` to compare
-archives and images without `cpio:`, `disk:`, `erofs:`, `fat:`, `iso:`, `tar:`,
-`uki:` or `zip:`.
+`agitate`, `imaginate` and `spectate` as symlinks to `binate`, as in the build
+directory. Use `agitate` to compare git revisions without `-g`, `imaginate` to
+compare archives and images without `cpio:`, `disk:`, `erofs:`, `fat:`, `iso:`,
+`tar:`, `uki:` or `zip:`, and `spectate` to show one of them on its own.
 
 `make man` builds binate(1) from [doc/binate.1.md](doc/binate.1.md) and
 binate-manual(7) from [doc/manual.md](doc/manual.md). It links the corresponding
-`agitate` and `imaginate` man pages to them.
+`agitate`, `imaginate` and `spectate` man pages to them.
 Install [go-md2man](https://github.com/cpuguy83/go-md2man) with your package
 manager or run `go install github.com/cpuguy83/go-md2man/v2@v2.0.7`.
 Read the results with `man -l build/man/binate.1` and

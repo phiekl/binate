@@ -182,7 +182,7 @@ func TestMoreChanges(t *testing.T) {
 		w    int
 		want string
 	}{{40, "··· more changes, Enter shows all ···"}, {36, "··· Enter shows all ···"}, {10, "···"}} {
-		if got := moreChanges(tt.w); got != tt.want {
+		if got := moreChanges(tt.w, false); got != tt.want {
 			t.Errorf("moreChanges(%d) = %q, want %q", tt.w, got, tt.want)
 		}
 	}

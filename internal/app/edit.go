@@ -126,8 +126,12 @@ type editor struct {
 // popup's editor, the popup listing only those that are, so that none
 // seems edited that isn't, and why the other isn't. With none, or no editor set, it returns why,
 // for the error popup: sides that can't be edited for different reasons
-// as a list.
-func (a *App) Edit(sides [2]EditSide, home string, done EditDone) (*editor, []string) {
+// as a list. When single is set, only the left side is shown, and it is
+// edited straight away without the popup.
+func (a *App) Edit(sides [2]EditSide, home string, single bool, done EditDone) (*editor, []string) {
+	if single {
+		return nil, a.editOne(sides, done)
+	}
 	// Setting an editor wouldn't help.
 	if sides[0].Why == notOnDisk && sides[1].Why == notOnDisk {
 		return nil, []string{"Files in git revisions can't be edited."}
@@ -155,6 +159,27 @@ func (a *App) Edit(sides [2]EditSide, home string, done EditDone) (*editor, []st
 		return nil, []string{why + "."}
 	}
 	return nil, []string{why + ":", "The left side is " + l + ".", "The right side is " + r + "."}
+}
+
+// editOne edits the left of sides, which is shown on its own. If the file
+// can't be edited, it returns the reason for the error popup instead.
+func (a *App) editOne(sides [2]EditSide, done EditDone) []string {
+	switch why := sides[0].Why; {
+	case why == notOnDisk:
+		return []string{"Files in git revisions can't be edited."}
+	case why == inIndex:
+		return []string{"Files in the git index can't be edited."}
+	case why == inArchive:
+		return []string{"Files in archives can't be edited."}
+	case why == readOnlyWorkTree:
+		return []string{"Files in the work tree can't be edited here."}
+	case why != "":
+		return []string{"This is " + why + "."}
+	case !a.HasEditor:
+		return []string{"Environment variable VISUAL or EDITOR must be set."}
+	}
+	(&editor{app: a, sides: sides, done: done}).run(0)
+	return nil
 }
 
 // Key handles a key while the popup is open, and reports whether it's

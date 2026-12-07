@@ -70,7 +70,11 @@ type TreeView struct {
 	// Statuses is set if a side's entries have git statuses, shown before
 	// their types, and StatusRight if that is the right side.
 	Statuses, StatusRight bool
-	top                   int
+	// Single shows the left side on its own in a single box, without
+	// marks. The status bar then counts entries by type instead of by
+	// difference.
+	Single bool
+	top    int
 	// The displayed count follows scan progress between frames, rather
 	// than jumping by a whole directory's worth of entries.
 	loading     bool
@@ -96,7 +100,7 @@ func TreeRows(h int) int {
 // Draw draws the tree in the two boxes, the selected entry's metadata in
 // the panels below it, and the status bar or loading box.
 func (v *TreeView) Draw(s *term.Screen, m *tree.Model, st TreeStatus) {
-	p := Layout(s.W)
+	p := layoutFor(s.W, v.Single)
 	titles := [2][]display.Glyph{display.Name(HomePath(v.Left, v.Home)), display.Name(HomePath(v.Right, v.Home))}
 	if st.Scanning {
 		drawBoxes(s, p, boxHeight(s.H), nil, titles, [2]string{}, v.Styles)
@@ -147,7 +151,7 @@ func (v *TreeView) Draw(s *term.Screen, m *tree.Model, st TreeStatus) {
 			} else if pv, ok := st.Preview(selNode); ok {
 				v.drawPreview(s, p, panelY+1, preview, pv)
 			} else {
-				text := dotted(noPreview(selNode, v.Compare), min(p.LeftW, p.RightW))
+				text := dotted(noPreview(selNode, v.Compare), p.TextW())
 				drawCentered(s, p, panelY+1, text, v.Styles)
 			}
 			panelY += 1 + preview
@@ -165,7 +169,7 @@ func (v *TreeView) Draw(s *term.Screen, m *tree.Model, st TreeStatus) {
 	}
 	// Without the panels, what could not be read shows in the status bar.
 	if panel == 0 && selNode != nil && st.Message == "" {
-		st.Message = sideErrors(selNode)
+		st.Message = sideErrors(selNode, v.Single)
 	}
 	if st.Filter != nil {
 		v.drawFilterBar(s, s.H-1, st.Filter)
@@ -254,7 +258,10 @@ func (v *TreeView) drawEmpty(s *term.Screen, p Panes, height int, m *tree.Model,
 		return
 	}
 	msg := "no differences"
-	if !m.ShowSame {
+	switch {
+	case v.Single:
+		msg = "empty"
+	case !m.ShowSame:
 		msg += " shown, * shows identical entries"
 	}
 	if m.Filtered {
@@ -264,7 +271,8 @@ func (v *TreeView) drawEmpty(s *term.Screen, p Panes, height int, m *tree.Model,
 }
 
 // drawRow draws a row across both panes and the mark column between them,
-// with a background only for the selection.
+// or across the single pane when Single is set. Only the selected row gets
+// a background.
 func (v *TreeView) drawRow(s *term.Screen, p Panes, y int, m *tree.Model, row tree.Row, isSel bool) {
 	n := row.Node
 	var bg term.Style
@@ -273,6 +281,9 @@ func (v *TreeView) drawRow(s *term.Screen, p Panes, y int, m *tree.Model, row tr
 	}
 	v.drawSide(s, p.LeftX, p.LeftW, y, m, row, false, bg)
 	v.drawSide(s, p.RightX, p.RightW, y, m, row, true, bg)
+	if p.Single {
+		return
+	}
 	gap := v.Styles.Plain.On(bg)
 	markStyle := v.rowStyle(n)
 	if n.IsDir() {
@@ -285,8 +296,12 @@ func (v *TreeView) drawRow(s *term.Screen, p Panes, y int, m *tree.Model, row tr
 
 // markStyle returns the style of a pair's mark. One for more than one
 // kind of difference takes the colour of the most significant: data, then
-// attributes, then mtime.
+// attributes, then mtime. When Single is set, nothing is compared, and
+// every entry is drawn in the plain style.
 func (v *TreeView) markStyle(n *scan.Node) term.Style {
+	if v.Single {
+		return v.Styles.Plain
+	}
 	switch n.Mark() {
 	case '|', '~', '#', '*':
 		switch {
@@ -493,10 +508,15 @@ func (v *TreeView) drawSide(s *term.Screen, x, w, y int, m *tree.Model, row tree
 	s.Text(x+used, y, textW-used, tail, tailStyle, esc)
 }
 
-// sideErrors describes what could not be read of n, or is "".
-func sideErrors(n *scan.Node) string {
+// sideErrors describes what could not be read of n, or returns "" if
+// nothing failed. When single is set, only the left side is described,
+// without naming it.
+func sideErrors(n *scan.Node, single bool) string {
 	var parts []string
-	if n.L.Err != nil {
+	switch {
+	case single && n.L.Err != nil:
+		return sideError("", n.L.Err)
+	case n.L.Err != nil:
 		parts = append(parts, sideError("left", n.L.Err))
 	}
 	if n.R.Err != nil {
@@ -535,24 +555,99 @@ func countItems(c tree.Counts, st colors.Styles) []barItem {
 	return items
 }
 
+// kindItems returns the status bar items for a side shown on its own. It
+// counts the entries below root by type, as files, directories, symlinks
+// and other entries, and leaves out any count that is zero. The file count
+// includes the files' total size when every size is known. The git status
+// counts follow.
+func kindItems(root *scan.Node, st colors.Styles) []barItem {
+	var files, dirs, links, others int
+	var size int64
+	// A file's size can be unknown until it is looked up, as for a file in
+	// a git revision or the index. The total is then left out rather than
+	// shown too small.
+	sized := true
+	var walk func(*scan.Node)
+	walk = func(n *scan.Node) {
+		for _, ch := range n.Children {
+			// An entry that is gone is only shown for its git status, and
+			// isn't counted.
+			if ch.State == scan.Ignored || ch.Gone != scan.Missing {
+				continue
+			}
+			switch ch.L.Kind {
+			case scan.File:
+				files++
+				size += ch.L.Size
+				sized = sized && ch.L.Size >= 0
+			case scan.Dir:
+				dirs++
+			case scan.Symlink:
+				links++
+			case scan.Missing:
+			default:
+				others++
+			}
+			walk(ch)
+		}
+	}
+	walk(root)
+	var items []barItem
+	add := func(n int, one, many string) {
+		if n > 0 {
+			items = append(items, barItem{text: fmt.Sprintf("%d %s", n, plural(n, one, many)), style: st.Plain})
+		}
+	}
+	add(files, "file", "files")
+	if files > 0 && sized {
+		items[0].text += ", " + byteSize(size)
+	}
+	add(dirs, "directory", "directories")
+	add(links, "symlink", "symlinks")
+	add(others, "other", "others")
+	if len(items) == 0 {
+		items = append(items, barItem{text: "empty", style: st.Plain})
+	}
+	// Then come the git status counts, which only a work tree has.
+	c := tree.Count(root)
+	for _, k := range []struct {
+		n     int
+		label string
+		style term.Style
+	}{
+		{c.Staged, "staged", st.Staged},
+		{c.Unstaged, "unstaged", st.Unstaged},
+		{c.Untracked, "untracked", st.Unstaged},
+		{c.Unmerged, "unmerged", st.Unstaged},
+	} {
+		if k.n > 0 {
+			items = append(items, barItem{text: fmt.Sprintf("%d %s", k.n, k.label), style: k.style})
+		}
+	}
+	return items
+}
+
 // drawStatus draws the status bar: the counts, or a message instead, and
 // the applied filter and search.
 func (v *TreeView) drawStatus(s *term.Screen, y int, m *tree.Model, st TreeStatus) {
 	var items []barItem
-	if st.Message != "" {
+	switch {
+	case st.Message != "":
 		items = append(items, barItem{text: st.Message, style: v.Styles.Status, note: true})
-	} else {
+	case v.Single:
+		items = kindItems(m.Root, v.Styles)
+	default:
 		items = countItems(tree.Count(m.Root), v.Styles)
 	}
 	if m.Filtered {
-		f := strings.ToLower(barLabel(false, m.DiffsOnly, m.Literal, true, true))
+		f := strings.ToLower(barLabel(false, m.DiffsOnly && !v.Single, m.Literal, true, true, v.Single))
 		if m.Query != "" {
 			f += ": " + m.Query
 		}
 		items = append(items, barItem{text: f, style: v.Styles.Status})
 	}
 	if m.Search != "" {
-		f := strings.ToLower(barLabel(true, false, m.SearchLiteral, true, true))
+		f := strings.ToLower(barLabel(true, false, m.SearchLiteral, true, true, false))
 		items = append(items, barItem{text: f + ": " + m.Search, style: v.Styles.Status})
 	}
 	drawBar(s, y, items, v.Styles)
@@ -560,10 +655,12 @@ func (v *TreeView) drawStatus(s *term.Screen, y int, m *tree.Model, st TreeStatu
 
 // barLabel names the filter, saying which entries it filters, or the
 // search, and how the query matches. With short, a regular expression,
-// the usual, is not mentioned, to save room in the status bar.
-func barLabel(search, diffsOnly, literal, valid, short bool) string {
+// the usual, is not mentioned, to save room in the status bar. When single
+// is set, the filter's label leaves out which entries it filters, as a
+// side shown on its own has no modes to choose between.
+func barLabel(search, diffsOnly, literal, valid, short, single bool) string {
 	var modes []string
-	if !search {
+	if !search && !single {
 		modes = append(modes, "all")
 		if diffsOnly {
 			modes[0] = "diffs"
@@ -591,7 +688,7 @@ func (v *TreeView) drawFilterBar(s *term.Screen, y int, f *FilterBar) {
 	style := v.Styles.Accent
 	esc := rowEscape(v.Styles.Escape, style)
 	s.Fill(0, y, s.W, style)
-	label := barLabel(f.Search, f.DiffsOnly, f.Literal, f.Valid(), false) + ":"
+	label := barLabel(f.Search, f.DiffsOnly, f.Literal, f.Valid(), false, v.Single) + ":"
 	x := 1 + s.Label(1, y, len(label), label, style.With(term.Bold)) + 1
 	drawInput(s, x, y, max(s.W-x-1, 1), f.Query, f.Cursor, style, esc)
 }
@@ -655,9 +752,16 @@ func drawInput(s *term.Screen, x, y, room int, query []rune, cursor int, style, 
 	s.CursorOn, s.CursorX, s.CursorY = true, x+cursorCol-skip, y
 }
 
-// sideError describes what could not be read of a side, the left or right.
+// sideError describes what could not be read of a side. side is "left"
+// or "right", or "" when a single side is shown on its own.
 func sideError(side string, err error) string {
 	var nl scan.NotListedError
+	switch {
+	case side == "" && errors.As(err, &nl):
+		return "failed listing this directory (" + nl.Err.Error() + ")"
+	case side == "":
+		return "failed reading this entry (" + err.Error() + ")"
+	}
 	if errors.As(err, &nl) {
 		return "failed listing the " + side + " side's directory (" + nl.Err.Error() + ")"
 	}

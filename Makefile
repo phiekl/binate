@@ -9,10 +9,15 @@ GIT_LINK := $(BUILD_DIR)/agitate
 # imaginate is binate taking archives without their formats, as a symlink
 # to it.
 ARCHIVES_LINK := $(BUILD_DIR)/imaginate
+# spectate is a symlink to binate. It shows a single input on its own,
+# accepting the same inputs as imaginate.
+SINGLE_LINK := $(BUILD_DIR)/spectate
 MANPAGES := $(BUILD_DIR)/man/binate.1 $(BUILD_DIR)/man/binate-manual.7
-# agitate's and imaginate's pages are binate's, as symlinks to them.
+# The man pages of agitate, imaginate and spectate are symlinks to
+# binate's.
 GIT_MANPAGES := $(BUILD_DIR)/man/agitate.1 $(BUILD_DIR)/man/agitate-manual.7
 ARCHIVES_MANPAGES := $(BUILD_DIR)/man/imaginate.1 $(BUILD_DIR)/man/imaginate-manual.7
+SINGLE_MANPAGES := $(BUILD_DIR)/man/spectate.1 $(BUILD_DIR)/man/spectate-manual.7
 # A man page's date: MAN_DATE if set, or its source's last commit date.
 man_date = $(or $(MAN_DATE),$(shell git log -1 --format=%cs -- $(1) 2>/dev/null))
 GOAMD64 ?= v3
@@ -32,8 +37,9 @@ build:
 	CGO_ENABLED=0 GOAMD64=$(GOAMD64) go build $(GOTAGS) -trimpath -ldflags="-s -w -X main.version=$$BINATE_VERSION" -o $(BINARY) .
 	ln -sfn $(notdir $(BINARY)) $(GIT_LINK)
 	ln -sfn $(notdir $(BINARY)) $(ARCHIVES_LINK)
+	ln -sfn $(notdir $(BINARY)) $(SINGLE_LINK)
 
-man: $(MANPAGES) $(GIT_MANPAGES) $(ARCHIVES_MANPAGES)
+man: $(MANPAGES) $(GIT_MANPAGES) $(ARCHIVES_MANPAGES) $(SINGLE_MANPAGES)
 
 MAN_SCRIPTS := doc/scripts/md2man.sed doc/scripts/man.sed Makefile
 
@@ -60,6 +66,9 @@ $(GIT_MANPAGES): $(BUILD_DIR)/man/agitate%: $(BUILD_DIR)/man/binate%
 	ln -sfn $(<F) $@
 
 $(ARCHIVES_MANPAGES): $(BUILD_DIR)/man/imaginate%: $(BUILD_DIR)/man/binate%
+	ln -sfn $(<F) $@
+
+$(SINGLE_MANPAGES): $(BUILD_DIR)/man/spectate%: $(BUILD_DIR)/man/binate%
 	ln -sfn $(<F) $@
 
 $(BUILD_DIR)/man/binate-manual.7: doc/manual.md $(MAN_SCRIPTS)

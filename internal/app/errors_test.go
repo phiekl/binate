@@ -54,7 +54,7 @@ func TestErrorSentences(t *testing.T) {
 		{pair(scan.CharDev, scan.Missing), []string{"Only regular files can be opened (the left side is a character device)."}},
 		{pair(scan.Symlink, scan.Socket), []string{"Only regular files can be opened:", "The left side is a symlink.", "The right side is a socket."}},
 	} {
-		if got := whyNotOpened(tt.n); !slices.Equal(got, tt.want) {
+		if got := whyNotOpened(tt.n, false); !slices.Equal(got, tt.want) {
 			t.Errorf("whyNotOpened(%v, %v) = %q, want %q", tt.n.L.Kind, tt.n.R.Kind, got, tt.want)
 		}
 	}

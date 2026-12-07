@@ -214,14 +214,20 @@ func hasCommits(roots ...source.Root) bool {
 	return false
 }
 
-// commitRows returns the Actions popup's rows of the commit actions on
-// the entry whose changes ckey asks for, dimmed if it has none.
-func commitRows(ckey changeKey) []view.ActionRow {
+// commitRows returns the Actions popup's rows for the commit actions on
+// the entry whose changes ckey asks for. The rows are dimmed if the entry
+// has no commit. When single is set, a single side is shown, and the
+// reason talks about the entry rather than a side.
+func commitRows(ckey changeKey, single bool) []view.ActionRow {
+	needs := " needs a side in a git commit"
+	if single {
+		needs = " needs an entry in a git commit"
+	}
 	rows := make([]view.ActionRow, len(commitActions))
 	for i, a := range commitActions {
 		rows[i] = view.ActionRow{Key: a.key, Name: a.name, What: a.what}
 		if ckey == (changeKey{}) {
-			rows[i].Why = a.name + " needs a side in a git commit"
+			rows[i].Why = a.name + needs
 		}
 	}
 	return rows
@@ -359,6 +365,9 @@ func (c commitView) showTrees(cs commitSide) {
 		t.message = fmt.Sprintf("comparing with the first of %d parents", parents)
 	}
 	c.enter(cs)
+	// A commit's trees always have two sides, even when spectate showed a
+	// single side before.
+	c.app.Header.Single = false
 	c.app.Main = t
 }
 

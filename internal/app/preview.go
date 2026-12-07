@@ -67,6 +67,6 @@ func (t *TreeScreen) preview(n *scan.Node) (*view.DiffView, bool) {
 	if !done {
 		return nil, true
 	}
-	pv.Styles = t.styles
+	pv.Styles, pv.Single = t.styles, t.single
 	return pv, true
 }

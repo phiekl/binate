@@ -46,6 +46,9 @@ type DiffView struct {
 	// Compare is the attributes whose differences the panels mark; 0
 	// means the default.
 	Compare scan.Attrs
+	// Single shows the left text on its own in a single box, with R
+	// empty. Lines get no marks and no tints.
+	Single bool
 
 	inline map[int][2][]diff.Span
 	// wraps is where the wrapped parts of each side's lines start, for the
@@ -135,8 +138,7 @@ func (v *DiffView) gutter() int {
 
 // textWidth returns the width of a side's text on a screen width w.
 func (v *DiffView) textWidth(w int) int {
-	p := Layout(w)
-	return max(min(p.LeftW, p.RightW)-v.gutter()-1, 1)
+	return max(layoutFor(w, v.Single).TextW()-v.gutter()-1, 1)
 }
 
 func (v *DiffView) layout(w int) []vline {
@@ -325,7 +327,7 @@ func (v *DiffView) Draw(s *term.Screen) {
 	lines := v.layout(s.W)
 	v.clamp()
 	h, panel := paneRows(s.H)
-	p := Layout(s.W)
+	p := layoutFor(s.W, v.Single)
 	titles := [2][]display.Glyph{display.Name(HomePath(v.Left, v.Home)), display.Name(HomePath(v.Right, v.Home))}
 	drawBoxes(s, p, boxHeight(s.H), viewingLeads, titles, [2]string{}, v.Styles)
 	compare := v.Compare
@@ -334,7 +336,7 @@ func (v *DiffView) Draw(s *term.Screen) {
 	}
 	// The files are the item: changed if their texts differ.
 	item := v.Styles.Plain
-	if v.HasChanges() {
+	if v.HasChanges() && !v.Single {
 		item = brighten(v.Styles.Changed)
 	}
 	drawPanels(s, p, 1+h, panel, v.Stats, compare, v.Home, item, v.Styles)
@@ -349,8 +351,9 @@ func (v *DiffView) Draw(s *term.Screen) {
 		return
 	}
 	if len(v.Rows) == 0 {
-		for _, x := range []int{p.LeftX, p.RightX} {
-			s.Label(x, 1, p.LeftW, "empty", v.Styles.Plain.With(term.Dim))
+		for i, x := range []int{p.LeftX, p.RightX} {
+			w := []int{p.LeftW, p.RightW}[i]
+			s.Label(x, 1, w, "empty", v.Styles.Plain.With(term.Dim))
 		}
 	}
 	v.drawLines(s, p, 1, h, lines[v.Top:])
@@ -363,7 +366,7 @@ func (v *DiffView) drawLines(s *term.Screen, p Panes, y, h int, lines []vline) {
 		l := lines[i]
 		if l.row < 0 {
 			// The same text on both sides, which may differ by a column.
-			text := separator(l.skip, min(p.LeftW, p.RightW))
+			text := separator(l.skip, p.TextW())
 			drawCentered(s, p, y+i, text, v.Styles)
 			continue
 		}
@@ -427,6 +430,8 @@ func (v *DiffView) spans(i int) [2][]diff.Span {
 // drawRow draws a visual line across both panes and the mark column. A
 // differing line is tinted by its side, red on the left and green on the
 // right as in git diff, and the mark takes its colour, as in the tree.
+// When Single is set, only the left line is drawn, untinted and without a
+// mark.
 func (v *DiffView) drawRow(s *term.Screen, p Panes, y int, l vline) {
 	r := v.Rows[l.row]
 	var spans [2][]diff.Span
@@ -452,7 +457,7 @@ func (v *DiffView) drawRow(s *term.Screen, p Panes, y int, l vline) {
 			x, w, text, idx = p.RightX, p.RightW, v.R, r.R
 			bg, inline = st.RightBg, st.RightInline
 		}
-		if r.Kind == diff.Same || idx < 0 {
+		if r.Kind == diff.Same || idx < 0 || v.Single {
 			bg = term.Style{}
 		}
 		s.Fill(x, y, w, st.Plain.On(bg))
@@ -483,6 +488,9 @@ func (v *DiffView) drawRow(s *term.Screen, p Panes, y int, l vline) {
 		width := min(tw, w-g-1)
 		glyphs := display.ContentFrom(line, from, start-from.Column()+width+1)
 		v.drawText(s, x+g+1, y, width, glyphs, from.Column(), start, spans[side], bg, inline)
+	}
+	if p.Single {
+		return
 	}
 	gap := st.Plain
 	s.Set(p.Mark-1, y, ' ', 1, gap)
@@ -559,6 +567,13 @@ func (v *DiffView) drawStatus(s *term.Screen, y int) {
 	switch {
 	case v.Notice != "":
 		items = append(items, barItem{text: v.Notice, style: st.Status, note: true})
+	case v.Single && v.Message == "" && !v.failed():
+		n := len(v.L.Lines)
+		add(fmt.Sprintf("%d %s", n, plural(n, "line", "lines")), st.Plain)
+		if v.L.CRLF {
+			add("CRLF", st.Status)
+		}
+		v.addModes(add, s.H)
 	case v.Message == "" && !v.failed():
 		changed, left, right := v.Counts()
 		if changed > 0 {
@@ -585,16 +600,25 @@ func (v *DiffView) drawStatus(s *term.Screen, y int) {
 				add(n.side+": CRLF", st.Status)
 			}
 		}
-		if v.Wrap {
-			add("wrap", st.Status)
-		}
-		if v.Full {
-			add("full", st.Status)
-		}
-		if len(v.lines) > 0 {
-			bottom := min(v.Top+rowsHeight(s.H), len(v.lines))
-			add(fmt.Sprintf("%d%%", bottom*100/len(v.lines)), st.Status)
-		}
+		v.addModes(add, s.H)
 	}
 	drawBar(s, y, items, st)
+}
+
+// addModes calls add for each status bar item that shows a mode that is
+// on, wrap and full, and then for how far down the view is on a screen of
+// height h. Full is left out when Single is set, as the whole file is
+// always shown then.
+func (v *DiffView) addModes(add func(string, term.Style), h int) {
+	st := v.Styles
+	if v.Wrap {
+		add("wrap", st.Status)
+	}
+	if v.Full && !v.Single {
+		add("full", st.Status)
+	}
+	if len(v.lines) > 0 {
+		bottom := min(v.Top+rowsHeight(h), len(v.lines))
+		add(fmt.Sprintf("%d%%", bottom*100/len(v.lines)), st.Status)
+	}
 }

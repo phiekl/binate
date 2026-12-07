@@ -53,9 +53,12 @@ type options struct {
 	compare scan.Attrs
 	quick   bool
 	git     bool
-	// archives takes a path to a file or pipe for an archive, as run as
-	// archivesName.
+	// archives accepts a path to a file or pipe holding an archive. It is
+	// set when binate runs as archivesName or singleName.
 	archives bool
+	// single shows the left input on its own, when binate runs as
+	// singleName. The right input is then the null device.
+	single bool
 	// cached compares a revision with the index, as git diff --cached.
 	cached bool
 	// directory is where the repository of --git is found from.
@@ -79,24 +82,37 @@ const gitName = "agitate"
 // takes an archive without its format, by a path to a file or pipe.
 const archivesName = "imaginate"
 
-// programName is the name binate goes by: gitName or archivesName if run
-// by it, and binate by any other.
+// singleName is the name of a symlink to binate. When binate runs under
+// this name, it shows a single input on its own instead of comparing two.
+// It accepts the same inputs as imaginate.
+const singleName = "spectate"
+
+// programName returns the name binate runs under. That is gitName,
+// archivesName or singleName when binate runs under one of them, and
+// "binate" otherwise.
 func programName() string {
-	if name := path.Base(os.Args[0]); name == gitName || name == archivesName {
+	if name := path.Base(os.Args[0]); name == gitName || name == archivesName || name == singleName {
 		return name
 	}
 	return "binate"
 }
 
-// parseOptions parses argv of binate run as name, which with gitName
-// implies --git, and with archivesName takes archives without their
-// formats.
+// singleRefused lists the options that singleName rejects. They are the
+// options for comparing and for git mode, which make no sense for a
+// single input.
+var singleRefused = []string{"git", "directory", "cached", "compare", "quick", "unified"}
+
+// parseOptions parses argv for binate running as name. Under gitName,
+// --git is implied. Under archivesName, archives are accepted without
+// their format prefixes. Under singleName, a single input is accepted in
+// the same way, and the right side becomes the null device.
 func parseOptions(name string, argv []string) (*args.Set, options, error) {
 	var o options
 	var contextLines string
 	compare := scan.DefaultAttrs.String()
 	gitOnly := name == gitName
-	o.archives = name == archivesName
+	o.single = name == singleName
+	o.archives = name == archivesName || o.single
 	s := args.NewSet(name)
 	s.Count(&o.verbose, "verbose", "v", "write debug messages (repeat for more)")
 	s.Bool(&o.version, "version", "V", "show version and exit")
@@ -110,9 +126,13 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 	if o.archives {
 		sides = orList([]string{"%s archive", "dir", "type:file", "git:dir@rev"})
 	}
-	s.Arg(&o.left, "left", fmt.Sprintf(sides, "left"))
-	s.Arg(&o.right, "right", fmt.Sprintf(sides, "right"))
-	s.ArgDefaults(func() bool { return gitOnly || o.git }, "HEAD", ".")
+	if o.single {
+		s.Arg(&o.left, "path", orList([]string{"archive", "dir", "type:file", "git:dir@rev"})+" to show")
+	} else {
+		s.Arg(&o.left, "left", fmt.Sprintf(sides, "left"))
+		s.Arg(&o.right, "right", fmt.Sprintf(sides, "right"))
+		s.ArgDefaults(func() bool { return gitOnly || o.git }, "HEAD", ".")
+	}
 	s.Func("compare", "c", "attributes to compare (see binate(1))", func(value string) {
 		compare = value
 	})
@@ -125,13 +145,21 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 	})
 	s.String(&contextLines, "unified", "U", "3", "context lines around changes")
 	s.String(&o.extractDir, "extract-dir", "X", "", "allow extracting into dir")
-	s.DenyEmpty("left")
-	s.DenyEmpty("right")
+	if o.single {
+		s.DenyEmpty("path")
+	} else {
+		s.DenyEmpty("left")
+		s.DenyEmpty("right")
+	}
 	if gitOnly {
 		// Implied, and refused with it.
 		s.Hide("git", "quick")
 	}
-	if o.archives {
+	switch {
+	case o.single:
+		// These options are rejected because nothing is compared.
+		s.Hide(singleRefused...)
+	case o.archives:
 		// Refused, as are those of --git only.
 		s.Hide("git", "directory", "cached")
 	}
@@ -143,7 +171,16 @@ func parseOptions(name string, argv []string) (*args.Set, options, error) {
 	if err != nil {
 		return s, o, err
 	}
-	if o.archives {
+	if o.single {
+		for _, name := range singleRefused {
+			if s.Given(name) {
+				return s, o, fmt.Errorf("--%s as %s, which shows one side without comparing it", name, singleName)
+			}
+		}
+		// The input is compared with nothing, which shows it on its own.
+		o.right = os.DevNull
+	}
+	if o.archives && !o.single {
 		for _, name := range []string{"git", "directory", "cached"} {
 			if s.Given(name) {
 				return s, o, fmt.Errorf("--%s as %s, which compares archives, not revisions: run as %s, or binate -g", name, archivesName, gitName)
@@ -236,7 +273,12 @@ func runParent() int {
 		return fail("%v", err)
 	}
 
-	in, err := parseInputs(o.left, o.right, o.git, o.archives, o.directory)
+	var in inputs
+	if o.single {
+		in, err = parseSingle(o.left)
+	} else {
+		in, err = parseInputs(o.left, o.right, o.git, o.archives, o.directory)
+	}
 	if err == nil && o.cached {
 		in, err = in.withCached()
 	}
@@ -269,7 +311,13 @@ func runParent() int {
 		dir = os.Getenv(extractDirEnv)
 	}
 	if dir != "" {
-		session, err := makeSessionDir(dir, sideName(o.left, in.left, o.git), sideName(o.right, in.right, o.git), time.Now)
+		// When only one input is shown, the directory is named after it
+		// alone, as left@.
+		var right string
+		if !o.single {
+			right = sideName(o.right, in.right, o.git)
+		}
+		session, err := makeSessionDir(dir, sideName(o.left, in.left, o.git), right, time.Now)
 		if err != nil {
 			return fail("%v", err)
 		}

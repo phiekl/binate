@@ -49,7 +49,7 @@ func (v *DiffView) drawPreview(s *term.Screen, p Panes, y, h int) {
 		case v.L.CRLF != v.R.CRLF:
 			msg = "only line ends differ"
 		}
-		drawCentered(s, p, y, dotted(msg, min(p.LeftW, p.RightW)), v.Styles)
+		drawCentered(s, p, y, dotted(msg, p.TextW()), v.Styles)
 		return
 	}
 	// From the first change's context, without the separator for the
@@ -59,7 +59,7 @@ func (v *DiffView) drawPreview(s *term.Screen, p Panes, y, h int) {
 	}
 	if len(lines) > h && changesIn(v.Rows, lines[h-1:]) {
 		v.drawLines(s, p, y, h-1, lines)
-		text := moreChanges(min(p.LeftW, p.RightW))
+		text := moreChanges(p.TextW(), v.Single)
 		drawCentered(s, p, y+h-1, text, v.Styles)
 		return
 	}
@@ -67,9 +67,15 @@ func (v *DiffView) drawPreview(s *term.Screen, p Panes, y, h int) {
 }
 
 // moreChanges returns the note for changes left out of a preview, in a
-// pane w columns wide: shorter if the full text doesn't fit.
-func moreChanges(w int) string {
-	for _, text := range []string{"··· more changes, Enter shows all ···", "··· Enter shows all ···"} {
+// pane w columns wide: shorter if the full text doesn't fit. When single
+// is set, the note talks about more lines of the file instead of more
+// changes.
+func moreChanges(w int, single bool) string {
+	more := "··· more changes, Enter shows all ···"
+	if single {
+		more = "··· more lines, Enter shows all ···"
+	}
+	for _, text := range []string{more, "··· Enter shows all ···"} {
 		if len([]rune(text)) <= w {
 			return text
 		}

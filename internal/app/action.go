@@ -29,6 +29,9 @@ type action struct {
 	key  rune
 	name string
 	what string
+	// whatOne says what the action does when a single side is shown on
+	// its own.
+	whatOne string
 	// accepts reports whether the action runs on a side of kind k, and
 	// needs names what it accepts, to say why it can't run.
 	accepts func(k scan.Kind) bool
@@ -74,14 +77,17 @@ var actions = []action{
 	sha512Action,
 }
 
-// why says why a cannot run on n, or returns "" if it can: if neither
-// side is of a kind it accepts.
-func (a *action) why(n *scan.Node) string {
-	if n == nil {
+// why returns the reason a can't run on n, or "" if it can. The action
+// can run when either side is of a kind it accepts. When single is set,
+// only the left side is shown, and the reason doesn't mention sides.
+func (a *action) why(n *scan.Node, single bool) string {
+	switch {
+	case n == nil:
 		return "nothing is selected"
-	}
-	if a.accepts(n.L.Kind) || a.accepts(n.R.Kind) {
+	case a.accepts(n.L.Kind) || a.accepts(n.R.Kind):
 		return ""
+	case single:
+		return a.name + " needs " + a.needs
 	}
 	return a.name + " needs " + a.needs + " on a side"
 }
@@ -190,7 +196,10 @@ func (t *TreeScreen) openActions() {
 	rows := make([]view.ActionRow, len(actions))
 	for i := range actions {
 		a := &actions[i]
-		rows[i] = view.ActionRow{Key: a.key, Name: a.name, What: a.what, Why: a.why(n)}
+		rows[i] = view.ActionRow{Key: a.key, Name: a.name, What: a.what, Why: a.why(n, t.single)}
+		if t.single {
+			rows[i].What = a.whatOne
+		}
 	}
 	// Extracting follows, and in git mode, the commit actions.
 	row := extractRow
@@ -201,7 +210,7 @@ func (t *TreeScreen) openActions() {
 		if n != nil {
 			ckey = t.changeKey(n)
 		}
-		rows = append(rows, commitRows(ckey)...)
+		rows = append(rows, commitRows(ckey, t.single)...)
 	}
 	t.actions = view.NewActionPopup(rows)
 }
@@ -228,7 +237,7 @@ func (t *TreeScreen) actionKey(k term.Key) {
 			return
 		}
 		a := &actions[p.Row()]
-		if why := a.why(n); why != "" {
+		if why := a.why(n, t.single); why != "" {
 			t.message = why
 			return
 		}

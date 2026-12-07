@@ -383,6 +383,17 @@ func parseInputs(left, right string, git, archives bool, base string) (inputs, e
 	return inputs{left: sides[0], right: sides[1]}, nil
 }
 
+// parseSingle parses the single input that spectate shows, accepting the
+// same inputs as imaginate. The input becomes the left side, and the null
+// device the right side. It rejects the null device itself as the input,
+// as there would be nothing to show.
+func parseSingle(arg string) (inputs, error) {
+	if info, err := os.Stat(arg); err == nil && isNull(info) {
+		return inputs{}, fmt.Errorf("%s: nothing to show: give a directory or an archive", arg)
+	}
+	return parseInputs(arg, os.DevNull, false, true, "")
+}
+
 // withCached returns in as --cached makes it: left a revision, compared
 // with the index of its repository, which right, given as ":", is made.
 // It takes left's repository as found, by the parent, and never looks for

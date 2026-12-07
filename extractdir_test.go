@@ -5,6 +5,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,6 +154,38 @@ func TestSessionDir(t *testing.T) {
 		t.Errorf("with the comparison's removed: %v, %v", info, err)
 	}
 	d.remove(dir)
+
+	// A session showing one side is named after that side with an @ added.
+	// An empty directory with the side's own name already sits in dir, as
+	// when the input is in the extract directory, and it must be left
+	// alone.
+	if err := os.Mkdir(filepath.Join(dir, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e, err := makeSessionDir(dir, "x", "", stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(filepath.Join(dir, "x@/261126.143012.123")); err != nil || !info.IsDir() {
+		t.Errorf("of one side: %v, %v", info, err)
+	}
+	e.remove(dir)
+	if entries, err := os.ReadDir(filepath.Join(dir, "x")); err != nil || len(entries) != 0 {
+		t.Errorf("the side's own directory: %v, %v", entries, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "x@")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("of one side, left: %v", err)
+	}
+	// An archive in dir with the side's name must not block the session
+	// directory either.
+	if err := os.WriteFile(filepath.Join(dir, "y.tar"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := makeSessionDir(dir, "y.tar", "", stopped); err != nil {
+		t.Errorf("of an archive in the extract directory: %v", err)
+	} else {
+		e.remove(dir)
+	}
 
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "s@t")); err != nil {
 		t.Fatal(err)

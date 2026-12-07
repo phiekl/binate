@@ -309,6 +309,7 @@ func (c *child) run() (code int) {
 				Excludes: c.opts.excludes,
 			},
 			Context: c.opts.context,
+			Single:  c.opts.single,
 		})
 	}
 	// Archives are read on the screen, which shows how far, restricted,
@@ -329,7 +330,7 @@ func (c *child) run() (code int) {
 		}
 		reading = app.NewReadScreen(a, app.ReadConfig{
 			Styles: styles, Home: home, Left: titles[0], Right: titles[1],
-			Read: c.readArchives, Status: c.readStatus, Next: tree,
+			Single: c.opts.single, Read: c.readArchives, Status: c.readStatus, Next: tree,
 			Warnings: c.readWarnings,
 		})
 		a.Main = reading
@@ -1141,7 +1142,7 @@ func (c *child) readStatus() view.ReadStatus {
 // directory if bare, or a path on disk, and what is compared in it, as
 // opened once the archive is read.
 func (c *child) header() view.Header {
-	h := view.Header{Home: os.Getenv("HOME")}
+	h := view.Header{Home: os.Getenv("HOME"), Single: c.opts.single}
 	for i, side := range c.in.sides() {
 		s := &h.Sides[i]
 		if loc := c.locs[i]; loc != nil {

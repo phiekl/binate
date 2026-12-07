@@ -28,6 +28,9 @@ type ReadStatus struct {
 	// Failed leaves the loading box out, for reading's error to be shown
 	// over the empty boxes alone.
 	Failed bool
+	// Single draws only the left side's box, as that side is read to be
+	// shown on its own.
+	Single bool
 }
 
 // DrawRead draws the empty boxes, titled left and right, with a loading
@@ -36,7 +39,7 @@ type ReadStatus struct {
 // is known, the amount read and the size below the percentage, and the
 // path being read. The loading box is left out once reading failed.
 func DrawRead(s *term.Screen, st colors.Styles, home, left, right string, rs ReadStatus) {
-	p := Layout(s.W)
+	p := layoutFor(s.W, rs.Single)
 	titles := [2][]display.Glyph{display.Name(HomePath(left, home)), display.Name(HomePath(right, home))}
 	drawBoxes(s, p, boxHeight(s.H), nil, titles, [2]string{}, st)
 	s.Fill(0, s.H-1, s.W, st.Plain)

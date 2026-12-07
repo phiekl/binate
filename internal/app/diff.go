@@ -105,6 +105,8 @@ type DiffScreen struct {
 	// changes reads the commits that last changed the files, of sides
 	// with a history.
 	changes changeReader
+	// single shows the left file on its own.
+	single bool
 }
 
 // DiffConfig configures the diff view.
@@ -124,6 +126,9 @@ type DiffConfig struct {
 	// Excludes are the names left out of a commit's trees, as of the
 	// tree the diff view was opened from.
 	Excludes []string
+	// Single shows Left on its own, with Right missing, and turns off the
+	// keys for comparing.
+	Single bool
 }
 
 // NewDiffScreen returns the diff view on two sides, not yet loaded. As in
@@ -140,6 +145,7 @@ func NewDiffScreen(a *App, cfg DiffConfig) *DiffScreen {
 		view: &view.DiffView{
 			Styles: cfg.Styles, Home: cfg.Home, Context: cfg.Context,
 			Left: cfg.Left.Path(), Right: cfg.Right.Path(), Compare: cfg.Compare,
+			Single: cfg.Single,
 		},
 		left:    cfg.Left,
 		right:   cfg.Right,
@@ -150,6 +156,7 @@ func NewDiffScreen(a *App, cfg DiffConfig) *DiffScreen {
 		context: cfg.Context,
 		stats:   statReader{app: a},
 		changes: changeReader{app: a},
+		single:  cfg.Single,
 	}
 }
 
@@ -175,6 +182,10 @@ func (d *DiffScreen) Load() error {
 	l, leftErr := d.left.Load()
 	r, rightErr := d.right.Load()
 	if err := loadError(leftErr, rightErr); err != nil {
+		var one *sideError
+		if d.single && errors.As(err, &one) {
+			one.single = true
+		}
 		return err
 	}
 	d.view.SetTexts(l, r)
@@ -230,10 +241,12 @@ func sideTexts(err error) ([2]string, bool) {
 	return texts, true
 }
 
-// sideError is why a side couldn't be read.
+// sideError is the reason a side couldn't be read. When single is set,
+// it is the left side, shown on its own, and the message doesn't mention
+// sides.
 type sideError struct {
-	right bool
-	err   error
+	right, single bool
+	err           error
 }
 
 func (e *sideError) side() string {
@@ -250,6 +263,14 @@ func (e *sideError) Unwrap() error { return e.err }
 // Sentence describes the error as a sentence, for the error popup.
 func (e *sideError) Sentence() string {
 	switch {
+	case e.single && errors.Is(e.err, diff.ErrBinary):
+		return "Only UTF-8 encoded text files can be opened."
+	case e.single && errors.Is(e.err, diff.ErrTooLarge):
+		return fmt.Sprintf("Only files up to %d MiB can be opened.", diff.MaxSize>>20)
+	case e.single && errors.Is(e.err, files.ErrNotRegular):
+		return fmt.Sprintf("The file is %v.", e.err)
+	case e.single:
+		return fmt.Sprintf("Failed reading the file (%v).", e.err)
 	case errors.Is(e.err, diff.ErrBinary):
 		return fmt.Sprintf("Only UTF-8 encoded text files can be opened (the %s side is not).", e.side())
 	case errors.Is(e.err, diff.ErrTooLarge):
@@ -409,7 +430,7 @@ func (d *DiffScreen) actionKey(k term.Key) {
 // editor changed anything, the diff view shows what is on disk now.
 func (d *DiffScreen) startEdit() {
 	sides := [2]EditSide{d.left.editSide(), d.right.editSide()}
-	ed, why := d.app.Edit(sides, d.home, func(side int) {
+	ed, why := d.app.Edit(sides, d.home, d.single, func(side int) {
 		if err := d.Load(); err != nil {
 			d.ShowError(err)
 		}
@@ -475,6 +496,11 @@ func (d *DiffScreen) Key(k term.Key) bool {
 	case k == term.Rune('w'):
 		v.Wrap = !v.Wrap
 		v.HScroll = 0
+	case d.single && (k == term.Rune('f') || k == term.Rune('n') || k == term.Rune('N') ||
+		k == term.Key{Code: term.KeyDown, Shift: true} || k == term.Key{Code: term.KeyUp, Shift: true}):
+		// These keys do nothing here. The whole file is always shown, and
+		// none of it counts as a change.
+		return false
 	case k == term.Rune('f'):
 		v.Full = !v.Full
 	case k == term.Rune('n') || k == term.Key{Code: term.KeyDown, Shift: true}:
@@ -486,11 +512,11 @@ func (d *DiffScreen) Key(k term.Key) bool {
 			v.Notice = "no more changes above"
 		}
 	case k == term.Rune('?'):
-		d.help = view.NewHelp(view.DiffHelp())
+		d.help = view.NewHelp(view.DiffHelp(d.single))
 	case k == term.Rune('e'):
 		d.startEdit()
 	case k == term.Rune('a') && hasCommits(d.left.Root, d.right.Root):
-		d.actions = view.NewActionPopup(commitRows(d.changeKey()))
+		d.actions = view.NewActionPopup(commitRows(d.changeKey(), d.single))
 	case k.Code == term.KeyEsc:
 		d.back()
 	default:

@@ -42,7 +42,10 @@ func (fakeChanges) ChangeStat(_ context.Context, id string) (func(int) []string,
 	}
 	return func(w int) []string { return []string{fmt.Sprintf(" stat of %s at %d", id, w)} }, nil
 }
-func (fakeChanges) ChangeTrees(string) (before, after source.Root, parents int, err error) {
+func (f fakeChanges) ChangeTrees(id string) (before, after source.Root, parents int, err error) {
+	if id == "trees" {
+		return f.Disk, f.Disk, 1, nil
+	}
 	return nil, nil, 0, errors.New("no trees")
 }
 
@@ -185,12 +188,15 @@ func TestCommitRows(t *testing.T) {
 	if !hasCommits(source.Disk("/d"), root) || hasCommits(source.Disk("/d"), nil) {
 		t.Error("hasCommits wrong")
 	}
-	rows := commitRows(changeKey{sides: [2]sideKey{{root, "f"}, {}}})
+	rows := commitRows(changeKey{sides: [2]sideKey{{root, "f"}, {}}}, false)
 	if len(rows) != 3 || rows[0].Key != 'm' || rows[1].Key != 'd' || rows[2].Key != 's' || rows[0].Why != "" {
 		t.Errorf("rows %+v", rows)
 	}
-	if rows := commitRows(changeKey{}); rows[0].Why == "" || rows[1].Why == "" || rows[2].Why == "" {
+	if rows := commitRows(changeKey{}, false); rows[0].Why == "" || rows[1].Why == "" || rows[2].Why == "" {
 		t.Errorf("rows without a commit not dimmed: %+v", rows)
+	}
+	if rows := commitRows(changeKey{}, true); rows[0].Why != "Commit message needs an entry in a git commit" {
+		t.Errorf("of a side shown alone, %q", rows[0].Why)
 	}
 }
 
@@ -328,5 +334,25 @@ func TestCommitHeader(t *testing.T) {
 	ts.Key(term.Key{Code: term.KeyEsc})
 	if a.Main != main || a.Header != before {
 		t.Errorf("back to %T, header %+v", a.Main, a.Header)
+	}
+}
+
+// TestCommitTreesHeader checks that a commit's trees have a header for
+// two sides, even when they are opened from a side shown on its own. The
+// trees always have two sides.
+func TestCommitTreesHeader(t *testing.T) {
+	a := testApp(60, 20)
+	root := fakeChanges{source.Disk(t.TempDir())}
+	var main Screen = &TextScreen{}
+	a.Main = main
+	git := view.HeaderSide{Label: "(git)", Path: "/r"}
+	a.Header = view.Header{Sides: [2]view.HeaderSide{git, {Label: "(null)"}}, Home: "/h", Single: true}
+	cv := commitView{app: a, styles: colors.Default(), back: func() { a.Main = main }}
+	cv.showTrees(commitSide{root: root, ch: source.Change{ID: "trees"}})
+	if _, ok := a.Main.(*TreeScreen); !ok {
+		t.Fatalf("Main is %T", a.Main)
+	}
+	if want := (view.Header{Sides: [2]view.HeaderSide{git, git}, Home: "/h"}); a.Header != want {
+		t.Errorf("trees' header %+v", a.Header)
 	}
 }

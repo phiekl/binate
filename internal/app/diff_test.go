@@ -185,7 +185,7 @@ func TestEditRefusals(t *testing.T) {
 		{notOnDisk, inIndex, []string{"Neither side can be edited:", "The left side is in a git revision.", "The right side is in the git index."}},
 		{inIndex, "a directory", []string{"Neither side can be edited:", "The left side is in the git index.", "The right side is a directory."}},
 	} {
-		_, got := a.Edit([2]EditSide{{Why: tt.l}, {Why: tt.r}}, "", nil)
+		_, got := a.Edit([2]EditSide{{Why: tt.l}, {Why: tt.r}}, "", false, nil)
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%q, %q: %q, want %q", tt.l, tt.r, got, tt.want)
 		}
@@ -198,7 +198,7 @@ func TestEditIndex(t *testing.T) {
 	if got := whyNotEditable(indexRoot{}, scan.File); got != inIndex {
 		t.Errorf("why a file in the index can't be edited = %q", got)
 	}
-	_, got := (&App{}).Edit([2]EditSide{{Why: notOnDisk}, {Why: inIndex}}, "", nil)
+	_, got := (&App{}).Edit([2]EditSide{{Why: notOnDisk}, {Why: inIndex}}, "", false, nil)
 	if len(got) == 0 || got[0] != "Neither side can be edited:" {
 		t.Errorf("without an editor: %q", got)
 	}
@@ -242,7 +242,7 @@ func (indexRoot) IsIndex() bool { return true }
 
 func TestEditPopupKeys(t *testing.T) {
 	a := &App{HasEditor: true, screen: term.NewScreen(100, 30)}
-	e, why := a.Edit([2]EditSide{{Path: "/a/f"}, {Path: "/b/f"}}, "", nil)
+	e, why := a.Edit([2]EditSide{{Path: "/a/f"}, {Path: "/b/f"}}, "", false, nil)
 	if e == nil {
 		t.Fatalf("no popup: %q", why)
 	}
@@ -265,7 +265,7 @@ func TestEditPopupKeys(t *testing.T) {
 
 	// With one side editable, the popup lists it alone, and the keys of
 	// the other are ignored.
-	e, why = a.Edit([2]EditSide{{Path: "/a/f", Why: notOnDisk}, {Path: "/b/f"}}, "", nil)
+	e, why = a.Edit([2]EditSide{{Path: "/a/f", Why: notOnDisk}, {Path: "/b/f"}}, "", false, nil)
 	if e == nil {
 		t.Fatalf("no popup for one side: %q", why)
 	}

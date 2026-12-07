@@ -19,7 +19,9 @@ import (
 )
 
 // Panes is the layout of the two sides: each in a box, with the mark
-// column between the boxes, a space either side of it.
+// column between the boxes, a space either side of it. When Single is
+// set, the left box takes the whole width, and the right box and the mark
+// column have no width at all.
 type Panes struct {
 	// LeftBox, LeftBoxW, RightBox and RightBoxW are each box's first
 	// column and width, borders included.
@@ -27,6 +29,7 @@ type Panes struct {
 	// LeftX, LeftW, RightX and RightW are the columns inside each box.
 	LeftX, LeftW, RightX, RightW int
 	Mark                         int
+	Single                       bool
 }
 
 // Layout splits a width into panes.
@@ -38,6 +41,35 @@ func Layout(w int) Panes {
 		LeftX: 1, LeftW: max(lb-2, 0), RightX: lb + 4, RightW: max(rb-2, 0),
 		Mark: lb + 1,
 	}
+}
+
+// SingleLayout returns the layout for a single side shown on its own,
+// spanning the width w.
+func SingleLayout(w int) Panes {
+	return Panes{
+		LeftBox: 0, LeftBoxW: w, RightBox: w, RightBoxW: 0,
+		LeftX: 1, LeftW: max(w-2, 0), RightX: w, RightW: 0,
+		Mark: w, Single: true,
+	}
+}
+
+// layoutFor returns SingleLayout(w) if single is set, and Layout(w)
+// otherwise.
+func layoutFor(w int, single bool) Panes {
+	if single {
+		return SingleLayout(w)
+	}
+	return Layout(w)
+}
+
+// TextW returns the width that both sides' text fits in. With two boxes,
+// that is the inside of the narrower one. With a single box, it is the
+// inside of that box.
+func (p Panes) TextW() int {
+	if p.Single {
+		return p.LeftW
+	}
+	return min(p.LeftW, p.RightW)
 }
 
 // drawBoxes draws both panes' boxes from row 0 to row h-1, blanking their
@@ -331,6 +363,8 @@ type Header struct {
 	Sides [2]HeaderSide
 	// Home is shown as "~" in the paths.
 	Home string
+	// Single shows only the left side's header, above its single box.
+	Single bool
 }
 
 // HeaderSide is what a side is: Label says what Path is, and Inner what
@@ -350,7 +384,7 @@ func (h Header) IsZero() bool {
 // colon, outside the link's target.
 func DrawHeader(s *term.Screen, h Header, st colors.Styles) {
 	s.Fill(0, 0, s.W, st.Plain)
-	p := Layout(s.W)
+	p := layoutFor(s.W, h.Single)
 	for i, side := range h.Sides {
 		x, w := p.LeftBox, p.LeftBoxW
 		if i == 1 {

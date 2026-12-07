@@ -121,11 +121,16 @@ type sessionDir struct {
 // the comparison, which is then made again.
 const sessionTries = 20
 
-// makeSessionDir creates the directory of this session's extractions in
+// makeSessionDir creates the directory for this session's extractions in
 // dir: in the directory named for the sides, left@right, created if
 // missing, one named for the time now gives, as 261126.143012.123, to the
 // millisecond, never there before. Neither is followed if a symlink, and
 // both are made private.
+//
+// When only one side is shown, right is "" and the outer directory is
+// named left@. The trailing @ distinguishes it from the input's encoded
+// basename, where any @ is written as =40. Without it, the session could
+// end up inside the input being viewed, when the input sits in dir.
 func makeSessionDir(dir, left, right string, now func() time.Time) (*sessionDir, error) {
 	top, err := os.Open(dir)
 	if err != nil {

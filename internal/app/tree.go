@@ -97,6 +97,8 @@ type TreeScreen struct {
 	// previews reads the selected pair's differences, again once statGen
 	// is raised.
 	previews previewReader
+	// single shows the left side on its own, compared with nothing.
+	single bool
 }
 
 // TreeConfig configures the tree view.
@@ -117,6 +119,9 @@ type TreeConfig struct {
 	// each entry edited, as for the tree this one was opened from to compare
 	// it again.
 	Edited func(side int, path string)
+	// Single shows Left on its own, with Right empty, and turns off the
+	// keys for comparing.
+	Single bool
 }
 
 // NewTreeScreen starts scanning and returns the tree view.
@@ -130,11 +135,12 @@ func NewTreeScreen(a *App, cfg TreeConfig) *TreeScreen {
 		back:            cfg.Back,
 		edited:          cfg.Edited,
 		within:          cfg.Within,
+		single:          cfg.Single,
 		expandAfterScan: true,
 		view: &view.TreeView{
 			Styles: cfg.Styles, Home: cfg.Home,
 			Left: cfg.Left.Path(""), Right: cfg.Right.Path(""),
-			Compare: cfg.Options.Compare,
+			Compare: cfg.Options.Compare, Single: cfg.Single,
 		},
 	}
 	if t.opts.Compare == 0 {
@@ -243,7 +249,7 @@ func (t *TreeScreen) Rescan() {
 	t.scan.Lock()
 	t.model.SetRoot(t.scan.Root)
 	t.scan.Unlock()
-	if title, texts := warningTexts(warnings); title != "" {
+	if title, texts := warningTexts(warnings, t.single); title != "" {
 		t.app.ShowError(title, texts...)
 	}
 }
@@ -482,7 +488,7 @@ func (t *TreeScreen) startEdit() {
 	if n == nil {
 		return
 	}
-	ed, why := t.app.Edit(sides, t.home, func(side int) { t.entryEdited(side, path) })
+	ed, why := t.app.Edit(sides, t.home, t.single, func(side int) { t.entryEdited(side, path) })
 	t.edit = ed
 	if why != nil {
 		t.app.ShowError(unableToEdit, why...)
@@ -540,14 +546,14 @@ func (t *TreeScreen) Key(k term.Key) bool {
 		return true
 	}
 	if k == term.Rune('?') {
-		t.help = view.NewHelp(view.TreeHelpFor(t.back != nil, t.view.Statuses))
+		t.help = view.NewHelp(view.TreeHelpFor(t.back != nil, t.view.Statuses, t.single))
 		return true
 	}
 	if k == term.Rune('e') {
 		t.startEdit()
 		return true
 	}
-	if k == term.Rune('c') {
+	if k == term.Rune('c') && !t.single {
 		t.compare = view.NewComparePopup(t.opts.Compare, t.opts.Quick, t.unrecorded, t.unrecordedByGit)
 		return true
 	}
@@ -683,6 +689,9 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 		} else {
 			m.CollapseAll()
 		}
+	case k == term.Rune('*') && t.single:
+		// * does nothing here, as no entry is identical to another.
+		return false
 	case k == term.Rune('*') && m.Filtered:
 		// The filter lists hidden identical entries too, unless in
 		// diffs-only mode: switch the applied filter's mode instead.
@@ -701,6 +710,8 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 		}
 	case (k == term.Rune('n') || k == term.Rune('N')) && m.Search != "":
 		t.searchNext(k == term.Rune('n'))
+	case t.single && (k == term.Rune('n') || k == term.Rune('N') || k.Code == term.KeyDown && k.Shift || k.Code == term.KeyUp && k.Shift):
+		return false
 	case k == term.Rune('n') || k == term.Key{Code: term.KeyDown, Shift: true}:
 		if !m.Jump(true) {
 			t.message = "no differences"
@@ -766,7 +777,7 @@ func (t *TreeScreen) enter() {
 		}
 		return
 	}
-	if why := whyNotOpened(n); why != nil {
+	if why := whyNotOpened(n, t.single); why != nil {
 		t.app.ShowError(unableToOpen, why...)
 		return
 	}
@@ -814,8 +825,9 @@ func (t *TreeScreen) filterKey(k term.Key) bool {
 		if m.Search != "" {
 			t.searchNext(true)
 		}
-	case k.Code == term.KeyTab && f.Search:
-		// Search has no modes.
+	case k.Code == term.KeyTab && (f.Search || t.single):
+		// Tab does nothing here. Search has no modes, and the filter has
+		// none when a single side is shown.
 	case k.Code == term.KeyEnter:
 		// An empty filter matches everything, listing all entries flat.
 		m.Query, m.DiffsOnly, m.Literal, m.Filtered = string(f.Query), f.DiffsOnly, f.Literal, true
@@ -939,6 +951,7 @@ func (t *TreeScreen) openFile(n *scan.Node) {
 		// after editing in the tree.
 		Edited:  func(side int) { t.entryEdited(side, path) },
 		Compare: t.opts.Compare, Excludes: t.opts.Excludes,
+		Single: t.single,
 	})
 	if err := d.Load(); err != nil {
 		t.app.ShowError(unableToOpen, errorTexts(err)...)
@@ -949,13 +962,17 @@ func (t *TreeScreen) openFile(n *scan.Node) {
 
 // whyNotOpened says why a pair that isn't a directory doesn't open in
 // the diff view, for the error popup, or is nil if it does: only regular
-// files do, or one missing. Sides of different types are a list.
-func whyNotOpened(n *scan.Node) []string {
+// files do, or one missing. Sides of different types are a list. When
+// single is set, only the left side is shown, and the reason talks about
+// the entry rather than the sides.
+func whyNotOpened(n *scan.Node, single bool) []string {
 	opens := func(k scan.Kind) bool { return k == scan.File || k == scan.Missing }
 	l, r := n.L.Kind, n.R.Kind
 	switch {
 	case opens(l) && opens(r):
 		return nil
+	case single:
+		return []string{fmt.Sprintf("Only regular files can be opened (this is %s).", kindName(l))}
 	case l == r:
 		return []string{fmt.Sprintf("Only regular files can be opened (both sides are %s).", kindPlural(l))}
 	case opens(l):

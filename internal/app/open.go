@@ -94,16 +94,20 @@ func (t *TreeScreen) startOpen() {
 	case can[0] || can[1]:
 		t.open(n, can)
 	default:
-		t.app.ShowError(unableToOpenSides, whyNotOpenable(n)...)
+		t.app.ShowError(unableToOpenSides, whyNotOpenable(n, t.single)...)
 	}
 }
 
 // whyNotOpenable says why neither side of n opens, for the error popup:
-// only a directory or a regular file, read as an archive, does.
-func whyNotOpenable(n *scan.Node) []string {
+// only a directory or a regular file, read as an archive, does. When
+// single is set, only the left side is shown, and the reason talks about
+// the entry rather than the sides.
+func whyNotOpenable(n *scan.Node, single bool) []string {
 	l, r := n.L.Kind, n.R.Kind
 	const only = "Only directories and archives can be opened"
 	switch {
+	case single:
+		return []string{fmt.Sprintf("%s (this is %s).", only, kindName(l))}
 	case l == r:
 		return []string{fmt.Sprintf("%s (both sides are %s).", only, kindPlural(l))}
 	case l == scan.Missing:
@@ -200,14 +204,18 @@ func (t *TreeScreen) open(n *scan.Node, which [2]bool) {
 		}
 		if err != nil {
 			closeFiles()
-			t.app.ShowError([2]string{"Unable to open the left side", "Unable to open the right side"}[i], errorTexts(err)...)
+			title := [2]string{"Unable to open the left side", "Unable to open the right side"}[i]
+			if t.single {
+				title = unableToOpenSides
+			}
+			t.app.ShowError(title, errorTexts(err)...)
 			return
 		}
 	}
 	if files == [2]source.File{} {
 		t.app.Main = t.opened(withModes(roots, archives), within, at, archives)
 		// Shown again, as when they were read.
-		if title, texts := warningTexts(archiveWarnings(roots, archives)); title != "" {
+		if title, texts := warningTexts(archiveWarnings(roots, archives), t.single); title != "" {
 			t.app.ShowError(title, texts...)
 		}
 		return
@@ -306,7 +314,7 @@ func (t *TreeScreen) readOpened(roots [2]source.Root, within, at [2]string, arch
 	var once sync.Once
 	t.app.Main = NewReadScreen(t.app, ReadConfig{
 		Styles: t.styles, Home: t.home, Left: titles[0], Right: titles[1],
-		Read: readAll, Status: status,
+		Single: t.single, Read: readAll, Status: status,
 		Next: func() Screen {
 			keep()
 			for i, root := range read {
@@ -360,7 +368,7 @@ func (t *TreeScreen) opened(roots [2]source.Root, within, at [2]string, archives
 	return NewTreeScreen(t.app, TreeConfig{
 		Styles: t.styles, Home: t.home,
 		Left: roots[0], Right: roots[1], Within: within,
-		Options: opts, Context: t.context,
+		Options: opts, Context: t.context, Single: t.single,
 		Back: func() {
 			t.app.Main = t
 		},

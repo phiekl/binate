@@ -362,6 +362,71 @@ func TestArchivesName(t *testing.T) {
 	}
 }
 
+// TestSingleName checks that when binate runs as spectate, it accepts a
+// single input as imaginate does, compares it with the null device, and
+// rejects the options for comparing.
+func TestSingleName(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		single bool
+	}{{"binate", false}, {singleName, true}, {archivesName, false}, {"spectated", false}} {
+		argv := []string{"a", "b"}
+		if tc.single {
+			argv = argv[:1]
+		}
+		if _, o, err := parseOptions(tc.name, argv); err != nil || o.single != tc.single || tc.single && (!o.archives || o.right != os.DevNull) {
+			t.Errorf("%s: %+v, %v", tc.name, o, err)
+		}
+	}
+	for _, argv := range [][]string{{"-g", "a"}, {"--cached", "a"}, {"-C", "dir", "a"}, {"-q", "a"}, {"-c", "mode", "a"}, {"-U", "1", "a"}} {
+		if _, _, err := parseOptions(singleName, argv); err == nil || !strings.Contains(err.Error(), "as spectate, which shows one side without comparing it") {
+			t.Errorf("%s %q: %v", singleName, argv, err)
+		}
+	}
+	if _, _, err := parseOptions(singleName, []string{"a", "b"}); err == nil || !strings.Contains(err.Error(), "unexpected argument after path: b") {
+		t.Errorf("two sides: %v", err)
+	}
+	if _, _, err := parseOptions(singleName, nil); err != args.ErrUsage {
+		t.Errorf("no side: %v", err)
+	}
+	s, _, _ := parseOptions(singleName, []string{"--help"})
+	help := s.Help(80)
+	for _, want := range []string{
+		"usage: spectate [option]... path",
+		"path                archive, dir, type:file or git:dir@rev to show",
+		"--exclude", "--extract-dir",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("spectate's help without %q:\n%s", want, help)
+		}
+	}
+	for _, unwanted := range []string{"--git", "--directory", "--cached", "--compare", "--quick", "--unified"} {
+		if strings.Contains(help, unwanted) {
+			t.Errorf("spectate's help with %q:\n%s", unwanted, help)
+		}
+	}
+}
+
+// TestParseSingle checks that spectate parses its input as imaginate does,
+// with the null device as the right side, and rejects the null device as
+// the input, since it has nothing to show.
+func TestParseSingle(t *testing.T) {
+	dir := t.TempDir()
+	file := writeFile(t, filepath.Join(dir, "a.tar"), nil)
+	for _, tc := range []struct {
+		arg  string
+		kind inputKind
+	}{{dir, inputDir}, {file, inputArchive}, {"tar:" + file, inputArchive}} {
+		in, err := parseSingle(tc.arg)
+		if err != nil || in.left.kind != tc.kind || in.right.kind != inputNull {
+			t.Errorf("%s: %+v, %v", tc.arg, in, err)
+		}
+	}
+	if _, err := parseSingle(os.DevNull); err == nil || !strings.Contains(err.Error(), "nothing to show") {
+		t.Errorf("%s: %v", os.DevNull, err)
+	}
+}
+
 // An archive's format is told by its start, in archiveBackends's order,
 // from a file or a pipe, whose start is read once and replayed.
 func TestDetectFormat(t *testing.T) {
@@ -703,7 +768,7 @@ func TestHelpFits80Columns(t *testing.T) {
 		t.Fatal(err)
 	}
 	help := s.Help(0)
-	for _, name := range []string{"binate", gitName, archivesName} {
+	for _, name := range []string{"binate", gitName, archivesName, singleName} {
 		s, _, _ := parseOptions(name, []string{"--help"})
 		all := s.Help(0)
 		if got := s.Help(80); got != all {

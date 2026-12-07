@@ -144,7 +144,11 @@ waits for it.
   it, as with `@` in the directory or the revision, from `-C` if relative, and
   `~` expanded after `git:`. Without `-g`, other names before a colon are
   unknown backends, and names that aren't backends' are paths. As imaginate,
-  `-g`, `--cached` and `-C` are refused and left out of help.
+  `-g`, `--cached` and `-C` are refused and left out of help. As spectate,
+  binate accepts a single path in the same way as imaginate and compares it
+  with the null device. The null device itself is rejected as the input, as
+  there would be nothing to show. A second path and the options for comparing
+  and for git mode are rejected, and help leaves those options out.
 - **Other repositories:** another repository's revision opposite the work
   tree, also with `GIT_DIR` set, which is ignored, two other repositories run
   from a directory in none, relative to `-C`, and of different object formats,
@@ -244,6 +248,16 @@ waits for it.
   archive before opening the second FIFO. Garbage, zero-byte files,
   `/dev/zero` and `-g` are rejected before the screen opens. Garbage from
   a pipe produces an error popup.
+- **Spectate:** The tests show a directory, a gzipped tar given with and
+  without `tar:`, and the same tar read from a pipe. Each is shown on its own
+  in a single box without marks, and the status bar counts the files with
+  their total size, the directories and the symlinks. Enter shows a file on
+  its own with its lines counted, and its Help leaves out the keys for
+  comparing and the list of marks. In the tree, c and n do nothing, and Help
+  doesn't list them. Extraction offers the entry's own name as the
+  destination, and the session directory is named after the single side. A
+  text file, `/dev/null`, a second path and `-q` are rejected before the
+  screen opens.
 - **Opening:** `o` opens a gzipped tar archive inside a zip archive, read as
   a stream, and then a zip archive inside it, read where it is stored, each
   on the left alone opposite a directory, and Esc goes back from each. A file
@@ -280,7 +294,10 @@ waits for it.
   and millisecond timestamps. A collision advances the timestamp. Tests cover
   symlink refusal, removal of empty directories, and rejection of a regular file
   as the extract directory. Startup retries if another session removes the
-  comparison directory after it has been opened.
+  comparison directory after it has been opened. When a single side is shown,
+  the comparison directory is named after that side followed by `@`. This
+  keeps it apart from an input of the same name in the extract directory,
+  and quitting leaves that input in place.
 
 ## Package tests
 
@@ -670,16 +687,22 @@ waits for it.
   search bars ignoring Tab, and bash-style editing at the ends and in the middle
   of words. Search tests cover /, n and N, wrapping, matches in collapsed
   directories, skipping hidden identical entries, and Esc ending the search
-  before the filter. Outside a search, n and N jump between differences, as
-  Shift+Down and Shift+Up always do. Other key tests cover the quit prompt's
-  buttons, Ctrl+c quitting at once on a terminal too small for it, gg and G,
-  Help navigation and closing without passing the key through, and Esc clearing
-  the filter. Both screens leave q, Space and Backspace unbound. A commit's
-  screen shows the header of the side whose commit it is above both boxes, and
-  going back restores the previous header. The header shows a path compared
-  in an archive after a colon, linking to the archive's file. The commit
-  picker opens a shared commit directly and lists the available sides when a
-  choice is needed.
+  before the filter. In a tree shown on its own, c, *, n, N and Shift+Down do
+  nothing, and neither does Tab in the filter bar. When something can't be
+  opened, read or edited there, the message talks about the entry rather than
+  the left side. The same goes for a commit action on an entry without a
+  commit. An editable file is opened in the editor without the popup. Outside
+  a search, n and N jump between differences, as Shift+Down and Shift+Up always
+  do. Other key tests cover the quit prompt's buttons, Ctrl+c quitting at once
+  on a terminal too small for it, gg and G, Help navigation and closing without
+  passing the key through, and Esc clearing the filter. Both screens leave q,
+  Space and Backspace unbound. A commit's screen shows the header of the side
+  whose commit it is above both boxes, and going back restores the previous
+  header. A commit's trees have a header for two sides, even when they are
+  opened from a side shown on its own. The header shows a path compared in an
+  archive after a colon, linking to the archive's file. The commit picker opens
+  a shared commit directly and lists the available sides when a choice is
+  needed.
   Attribute tests cover ignoring owners and times beside git and omitting
   modes or owners absent from an archive.
 
@@ -775,7 +798,13 @@ waits for it.
   separate context ranges, clipping at file boundaries, very large context
   values, in-line and escape highlighting, wrapping, scrolling sideways, change
   jumps, also from a block scrolled to by hand, and keeping the position when
-  the texts are reloaded.
+  the texts are reloaded. A side shown on its own takes a single box across the
+  width, without marks, and its names and lines are drawn plain. The tree's
+  status bar counts entries by type and shows an empty tree as empty, and the
+  file view's status bar counts the file's lines. The files' total size is
+  left out when a size isn't known, as in a git revision. The filter's label
+  names no mode. Help leaves out the keys for comparing and the list of
+  marks, and every Help text that spectate replaces must still match a row.
 - **colors:** `BINATE_COLORS` with every key, 256-colour and truecolour values,
   unknown keys, values with other characters, empty values, and `NO_COLOR`.
 - **landlock:** each test process applies a policy and tries one operation.

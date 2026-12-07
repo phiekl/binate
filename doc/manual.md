@@ -13,13 +13,15 @@ binate [options] left right
 binate -g [-C directory] [options] [left [right]]
 agitate [-C directory] [options] [left [right]]
 imaginate [options] left right
+spectate [options] path
 ```
 
 **binate** shows two directory trees side by side and marks their differences.
 Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
-automatically. Extraction is off unless enabled, and writes to a directory for
-the session. **e** opens eligible files in your editor.
+automatically, and the **spectate** symlink shows a single input on its own
+instead of comparing two. Extraction is off unless enabled, and writes to a
+directory for the session. **e** opens eligible files in your editor.
 
 It is Linux-only, needs /proc mounted to open files, and needs a terminal: if
 stdin or stdout is not a terminal, it exits with an error before drawing
@@ -38,6 +40,7 @@ anything. The man page,
 - [FAT file systems](#fat-file-systems)
 - [ISO 9660 images](#iso-9660-images)
 - [Imaginate](#imaginate)
+- [Spectate](#spectate)
 - [Comparing](#comparing)
 - [Tree view](#tree-view)
 - [Diff view](#diff-view)
@@ -1062,6 +1065,36 @@ they do with **binate**.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **agitate** or
 **binate -g** for those options.
 
+## Spectate
+
+The **spectate** symlink shows a single input on its own instead of comparing
+two. It accepts the same inputs as **imaginate**, which are a directory, an
+archive or image with or without its prefix, or
+**git:**_repository_**@**_revision_. Examples are **spectate rootfs.erofs** and
+**spectate <(ssh host tar -C /etc -c .)**. As with **binate**, a colon and a
+path after an archive show a directory or an archive inside it. **spectate**
+rejects **/dev/null**, as there is nothing to show, and it rejects a file that
+is not an archive. Use a pager such as **less**(1) to read a text file.
+
+The tree takes the whole width, in one box without the mark column, and names
+are drawn in the plain colour. The status bar counts the files, with their
+total size, the directories, the symlinks and the other entries, as **[23
+files, 1.2 MiB] [4 directories] [1 symlink]**. For a work tree, the git status
+counts follow. The total size is left out for a git revision or the index, as
+binate looks up file sizes there only for the selected file. The preview shows
+the start of the selected file. **Enter** shows the whole file in one box, with
+line numbers, and the status bar counts its lines. **o** opens a directory or
+an archive in a single pane of its own. **x** offers the entry's own name in
+the session directory (see [Extracting](#extracting)). **e** edits a file
+without asking which side to edit.
+
+The keys for comparing do nothing. In the tree, these are **c**, **\***, **n**
+and **N** outside a search, **Shift+Down** and **Shift+Up**, and **Tab** in the
+filter bar. In the file view, they are **f**, **n**, **N**, **Shift+Down** and
+**Shift+Up**. **spectate** rejects **-g**, **--cached**, **-C**, **-c**, **-q**
+and **-U**. The Actions popup and the commit actions of a git side work as they
+do in **binate**. A commit's trees still compare two sides as usual.
+
 ## Comparing
 
 **binate** walks both directory trees at once in the background, pairs entries
@@ -1599,15 +1632,15 @@ Extraction copies the selected entry from a comparison side into a directory
 you choose. To enable it, point **--extract-dir** or **BINATE_EXTRACT_DIR** at
 an existing directory.
 
-At startup, **binate** creates a session directory under _left_**@**_right_.
-Each side's name comes from the last path component of its argument, with any
-backend prefix removed. The work tree, index and empty side use **worktree**,
-**index** and **null**. For an archive selector such as **a.tar:app**,
-**binate** uses the last component of the cleaned selector, **app** in this
-example. It encodes colons in that component because the session directory is
-created before the archive is read. An archive read directly from
-**/dev/fd/**_N_, as in process substitution, uses **fd:**_N_ when no inner path
-is selected.
+At startup, **binate** creates a session directory under _left_**@**_right_, or
+under _side_**@** for **spectate**. Each side's name comes from the
+last path component of its argument, with any backend prefix removed. The work
+tree, index and empty side use **worktree**, **index** and **null**. For an
+archive selector such as **a.tar:app**, **binate** uses the last component of
+the cleaned selector, **app** in this example. It encodes colons in that
+component because the session directory is created before the archive is read.
+An archive read directly from **/dev/fd/**_N_, as in process substitution, uses
+**fd:**_N_ when no inner path is selected.
 
 Letters, digits and **\_.~%+-** are kept as written. Other bytes are encoded
 as **=** and two hex digits, as **fork@main** becomes **fork=40main**. Each
@@ -1625,11 +1658,12 @@ sessions extracted, unless it is under an input it is allowed to read (see
 Press **x** in the tree or choose **Extract** from the Actions popup. If both
 sides have a directory, file or symlink at the selected path, press **x** for
 both, **h** for the left or **l** for the right. The Extract box asks for a
-destination for each chosen side, starting on the left. It shows the source
-path and proposes **left/**_name_ or **right/**_name_, which you can edit with
-the filter bar's editing keys. The proposed name preserves the original
-filename bytes and shows invalid UTF-8 bytes as escapes such as **\xff**.
-Press **Enter** to accept the name or **Esc** to cancel.
+destination for each chosen side, starting on the left. It shows the source path
+and proposes **left/**_name_ or **right/**_name_, or just _name_ for
+**spectate**, which you can edit with the filter bar's editing keys. The
+proposed name preserves the original filename bytes and shows invalid UTF-8
+bytes as escapes such as **\xff**. Press **Enter** to accept the name or **Esc**
+to cancel.
 
 Choose a relative path inside the session directory, with no symlink among
 its parent directories. When extracting both sides, choose distinct

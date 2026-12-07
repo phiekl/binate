@@ -736,7 +736,7 @@ func TestHelpKeys(t *testing.T) {
 		}
 		return strings.Join(rows, "\n")
 	}
-	tree, diff := join(TreeHelp), join(DiffHelp())
+	tree, diff := join(TreeHelp), join(DiffHelp(false))
 	// Ctrl+c exits from both; Esc goes back to the tree from the diff view,
 	// before Ctrl+c, and ends a search or a filter in the tree.
 	for _, text := range []string{tree, diff} {

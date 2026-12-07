@@ -141,15 +141,19 @@ func (t *TreeScreen) askExtract(n *scan.Node, which [2]bool) {
 	t.askName()
 }
 
-// askName asks where to extract the side asked for, offering its name in
-// a directory of its side's name.
+// askName asks where to extract the side asked for. It offers the entry's
+// name inside a directory named after the side, as left/name. When a
+// single side is shown, it offers the entry's name on its own.
 func (t *TreeScreen) askName() {
 	x := t.extracting
 	i := x.sides[x.cur]
 	side := sideNames[i]
-	name := view.EditRunes(side + "/" + path.Base(x.rel))
+	name, title := view.EditRunes(side+"/"+path.Base(x.rel)), "Extract the "+side+" side"
+	if t.single {
+		name, title = view.EditRunes(path.Base(x.rel)), "Extract"
+	}
 	x.box = &view.ExtractBox{
-		Step: view.ExtractName, Title: "Extract the " + side + " side",
+		Step: view.ExtractName, Title: title,
 		From: x.roots[i].Path(x.rel), Home: t.home,
 		Name: &view.FilterBar{Query: name, Cursor: len(name)},
 	}
@@ -268,8 +272,12 @@ func (t *TreeScreen) nextExtract() {
 				return
 			}
 			x.results = append(x.results, res)
+			side := sideNames[i]
+			if t.single {
+				side = "to"
+			}
 			x.wrote = append(x.wrote, view.ExtractSide{
-				Side: sideNames[i], Name: x.names[i],
+				Side: side, Name: x.names[i],
 				Entries: res.Entries, Bytes: res.Bytes, Skipped: len(res.Skipped), Failed: len(res.Failed),
 			})
 			for _, err := range res.Failed {
@@ -302,7 +310,11 @@ func (t *TreeScreen) extractTick() bool {
 		t.message = "extracting stopped, and what it wrote removed"
 	case x.err != nil:
 		t.extracting = nil
-		texts := append(errorTexts(x.err), fmt.Sprintf("What was written of the %s side is removed.", sideNames[x.failing]))
+		removed := fmt.Sprintf("What was written of the %s side is removed.", sideNames[x.failing])
+		if t.single {
+			removed = "What was written is removed."
+		}
+		texts := append(errorTexts(x.err), removed)
 		for _, side := range x.wrote {
 			// Of a side before, written whole.
 			texts = append(texts, fmt.Sprintf("The %s side, extracted to %s before, is kept.", side.Side, side.Name))
