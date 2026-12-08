@@ -5,7 +5,7 @@
 package view
 
 import (
-	"fmt"
+	"unicode"
 
 	"pxy.se/go/binate/internal/term"
 )
@@ -26,39 +26,55 @@ type ActionRow struct {
 	Why  string
 }
 
-// firstActionRow is the index in Lines of the first row.
-const firstActionRow = 2
-
 // ActionPopup chooses an action to run on the selected entry: a box like
-// Help listing each action with its key.
+// Help listing each action by its name, with its key highlighted in the
+// name.
 type ActionPopup struct {
 	*Help
 	Rows []ActionRow
+	// lines holds the index in Lines of each row.
+	lines []int
 }
 
 // NewActionPopup returns the popup listing rows, with the first selected.
 func NewActionPopup(rows []ActionRow) *ActionPopup {
 	a := &ActionPopup{Help: &Help{Plain: true}, Rows: rows}
-	width := 0
-	for _, r := range rows {
-		width = max(width, len([]rune(r.Name)))
-	}
 	lines := []HelpLine{{Text: ActionsTitle}, {}}
 	for _, r := range rows {
-		lines = append(lines, HelpLine{
-			Keys: []string{string(r.Key)},
-			Text: fmt.Sprintf("%-*s  %s", width, r.Name, r.What),
-			Dim:  r.Why != "",
-		})
+		name, hot := keyedName(r.Name, r.Key)
+		a.lines = append(a.lines, len(lines))
+		lines = append(lines, HelpLine{Name: name, Text: r.What, Hot: hot, Dim: r.Why != ""})
 	}
 	a.Lines = append(lines, HelpLine{}, HelpLine{Text: actionsFooter})
-	a.Selected = firstActionRow
+	if len(a.lines) > 0 {
+		a.Selected = a.lines[0]
+	}
 	return a
 }
 
-// Row returns the index in Rows of the selected row.
+// keyedName returns the name of a row whose key is key, and the position
+// in it, plus one, of the letter to highlight as the key. That is the
+// first letter that is the key, ignoring case. A name without it gets the
+// key after it in parentheses, as "Longer name (x)" for the key x.
+func keyedName(name string, key rune) (string, int) {
+	for i, r := range []rune(name) {
+		if unicode.ToLower(r) == unicode.ToLower(key) {
+			return name, i + 1
+		}
+	}
+	name += " (" + string(key) + ")"
+	return name, len([]rune(name)) - 1
+}
+
+// Row returns the index in Rows of the selected row, or -1 if no row is
+// selected, as when there are no rows.
 func (a *ActionPopup) Row() int {
-	return a.Selected - firstActionRow
+	for i, line := range a.lines {
+		if line == a.Selected {
+			return i
+		}
+	}
+	return -1
 }
 
 // SelectKey selects the row whose key is r, and reports whether there is
@@ -66,7 +82,7 @@ func (a *ActionPopup) Row() int {
 func (a *ActionPopup) SelectKey(r rune) bool {
 	for i, row := range a.Rows {
 		if row.Key == r {
-			a.Selected = firstActionRow + i
+			a.Selected = a.lines[i]
 			return true
 		}
 	}

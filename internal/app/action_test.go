@@ -16,6 +16,7 @@ import (
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/term"
+	"pxy.se/go/binate/internal/view"
 )
 
 func TestActions(t *testing.T) {
@@ -189,5 +190,47 @@ func TestActions(t *testing.T) {
 	ts.Draw(scr)
 	if ts.action != nil {
 		t.Error("the result stayed after the entry changed")
+	}
+}
+
+// TestActionPopupKey checks the keys of a popup listing actions. A row's
+// key chooses the row at once, even g, which the list's keys would
+// otherwise hold for a second g. The keys that move through Help move the
+// selection, gg among them when no row is on g, Enter chooses the selected
+// row, and Esc is reported.
+func TestActionPopupKey(t *testing.T) {
+	scr := term.NewScreen(80, 24)
+	rows := []view.ActionRow{{Key: 'm', Name: "More"}, {Key: 'g', Name: "Go"}, {Key: 's', Name: "Stat"}}
+	p := view.NewActionPopup(rows)
+	for _, step := range []struct {
+		k        term.Key
+		row      int
+		esc      bool
+		selected int
+	}{
+		{term.Rune('j'), -1, false, 1},
+		{term.Rune('j'), -1, false, 2},
+		{term.Rune('g'), 1, false, 1},
+		{term.Rune('k'), -1, false, 0},
+		{term.Key{Code: term.KeyEnter}, 0, false, 0},
+		{term.Rune('s'), 2, false, 2},
+		{term.Rune('q'), -1, false, 2},
+		{term.Key{Code: term.KeyRune, Rune: 'm', Alt: true}, -1, false, 2},
+		{term.Key{Code: term.KeyEsc}, -1, true, 2},
+	} {
+		row, esc := actionPopupKey(p, scr, step.k)
+		if row != step.row || esc != step.esc || p.Row() != step.selected {
+			t.Errorf("%v: row %d, Esc %v, row %d selected; want row %d, Esc %v, row %d selected", step.k, row, esc, p.Row(), step.row, step.esc, step.selected)
+		}
+	}
+	// Without a row on g, gg selects the first row.
+	p = view.NewActionPopup([]view.ActionRow{rows[0], rows[2]})
+	for _, k := range []term.Key{term.Rune('j'), term.Rune('g'), term.Rune('g')} {
+		if row, esc := actionPopupKey(p, scr, k); row != -1 || esc {
+			t.Errorf("%v: row %d, Esc %v", k, row, esc)
+		}
+	}
+	if p.Row() != 0 {
+		t.Errorf("gg selected row %d", p.Row())
 	}
 }

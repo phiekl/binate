@@ -2104,7 +2104,7 @@ func TestGitTrees(t *testing.T) {
 	first, second := gitRev(t, repo, "HEAD~"), gitRev(t, repo, "HEAD")
 	pt.Write("a")
 	scr = screen("trees before and after that commit")
-	if !regexp.MustCompile(`m  Commit message +commit that last changed it`).MatchString(scr) || !strings.Contains(scr, "d  Commit diff") {
+	if !regexp.MustCompile(`│  Commit message +commit that last changed it`).MatchString(scr) || !strings.Contains(scr, "│  Commit diff ") {
 		t.Errorf("Actions without the commit actions:\n%s", scr)
 	}
 	pt.Write("m")

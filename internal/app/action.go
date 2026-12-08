@@ -215,34 +215,56 @@ func (t *TreeScreen) openActions() {
 	t.actions = view.NewActionPopup(rows)
 }
 
-// actionKey handles a key in the Actions popup. The scan's lock must be
-// held.
+// actionKey handles a key in the Actions popup, as actionPopupKey says.
+// It closes the popup on Esc or once a row is chosen, and runs the chosen
+// row. The scan's lock must be held.
 func (t *TreeScreen) actionKey(k term.Key) {
 	p := t.actions
-	switch {
-	case listKey(p.Help, t.last, k):
-	case k.Code == term.KeyEnter || k.Code == term.KeyRune && !k.Alt && p.SelectKey(k.Rune):
-		t.actions = nil
-		n := t.model.SelectedNode()
-		if p.Row() == len(actions) {
-			t.startExtract(n)
-			return
-		}
-		if i := p.Row() - len(actions) - 1; i >= 0 {
-			if why := p.Rows[p.Row()].Why; why != "" || n == nil {
-				t.message = cmp.Or(why, "nothing is selected")
-				return
-			}
-			t.startCommit(commitActions[i], n, p)
-			return
-		}
-		a := &actions[p.Row()]
-		if why := a.why(n, t.single); why != "" {
-			t.message = why
-			return
-		}
-		t.runAction(a, n)
-	case k.Code == term.KeyEsc:
+	row, esc := actionPopupKey(p, t.last, k)
+	if esc || row >= 0 {
 		t.actions = nil
 	}
+	if row < 0 {
+		return
+	}
+	n := t.model.SelectedNode()
+	if row == len(actions) {
+		t.startExtract(n)
+		return
+	}
+	if i := row - len(actions) - 1; i >= 0 {
+		if why := p.Rows[row].Why; why != "" || n == nil {
+			t.message = cmp.Or(why, "nothing is selected")
+			return
+		}
+		t.startCommit(commitActions[i], n, p)
+		return
+	}
+	a := &actions[row]
+	if why := a.why(n, t.single); why != "" {
+		t.message = why
+		return
+	}
+	t.runAction(a, n)
+}
+
+// actionPopupKey handles the key k in p, a popup listing actions to
+// choose from, on s. It returns the index in p.Rows of the row chosen, or
+// -1 if none is, and reports whether k is Esc, for the caller to close the
+// popup or go back. A row's key chooses the row at once, the keys that
+// move through Help move the selection, and Enter chooses the selected
+// row.
+func actionPopupKey(p *view.ActionPopup, s *term.Screen, k term.Key) (row int, esc bool) {
+	switch {
+	// A row's key comes first, for g to choose its row at once rather than
+	// wait for a second g.
+	case k.Code == term.KeyRune && !k.Alt && p.SelectKey(k.Rune):
+		return p.Row(), false
+	case listKey(p.Help, s, k):
+	case k.Code == term.KeyEnter:
+		return p.Row(), false
+	case k.Code == term.KeyEsc:
+		return -1, true
+	}
+	return -1, false
 }

@@ -21,8 +21,14 @@ type HelpLine struct {
 	// Path, if set, is shown instead of Text: escaped, and shortened in
 	// the middle to fit.
 	Path []display.Glyph
-	// Hot, if not 0, is the position in Text, plus one, of a letter that
-	// is a key for the row, highlighted as the quit prompt's x.
+	// Name, if set, makes the row a menu's choice, which can be selected
+	// without keys. The name is drawn in bold, and Text follows it dimmed,
+	// or in the plain style while the row is selected, lined up after the
+	// longest name in Lines.
+	Name string
+	// Hot, if not 0, is the position in Text, or in Name for a menu's
+	// choice, plus one, of a letter that is a key for the row, highlighted
+	// as the quit prompt's x.
 	Hot int
 	// Dim dims the text, as for a choice that is unavailable, or a row
 	// without keys, which is then a note rather than a title.
@@ -236,10 +242,13 @@ func singleHelp(lines []HelpLine, texts map[string]string) []HelpLine {
 const helpRule = " │ "
 
 // line reports whether the row is a horizontal line.
-func (l HelpLine) line() bool { return len(l.Keys) == 0 && l.Text == "" && l.Path == nil }
+func (l HelpLine) line() bool {
+	return len(l.Keys) == 0 && l.Text == "" && l.Path == nil && l.Name == ""
+}
 
-// selectable reports whether the row can be selected: whether it lists keys.
-func (l HelpLine) selectable() bool { return len(l.Keys) > 0 }
+// selectable reports whether the row can be selected: whether it lists keys
+// or is a menu's choice.
+func (l HelpLine) selectable() bool { return len(l.Keys) > 0 || l.Name != "" }
 
 // Help is the Help overlay's state.
 type Help struct {
@@ -260,11 +269,14 @@ type Help struct {
 // three columns in from the border.
 func (h *Help) box(s *term.Screen) (x, y, w, bh, inner int) {
 	w = 2
-	text := h.textColumn()
+	text, names := h.textColumn(), h.nameColumn()
 	for _, l := range h.Lines {
-		if len(l.Keys) > 0 {
+		switch {
+		case l.Name != "":
+			w = max(w, names+l.width()+6)
+		case len(l.Keys) > 0:
 			w = max(w, text+l.width()+6)
-		} else {
+		default:
 			w = max(w, l.width()+6)
 		}
 	}
@@ -310,6 +322,18 @@ func (h *Help) textColumn() int {
 		second += len([]rune(helpRule))
 	}
 	return first + second + len([]rune(helpRule))
+}
+
+// nameColumn returns where the text of a menu's choice starts, from the
+// start of the row. It follows the longest name.
+func (h *Help) nameColumn() int {
+	names := 0
+	for _, l := range h.Lines {
+		if l.Name != "" {
+			names = max(names, len([]rune(l.Name)))
+		}
+	}
+	return names + 2
 }
 
 // snap returns the selectable row nearest to i, looking in the direction
@@ -412,8 +436,13 @@ func (h *Help) Draw(s *term.Screen, st colors.Styles) {
 		if h.Offset+i == h.Selected {
 			style = st.HelpSelect
 			if h.Plain {
-				// From a column before the text to the border.
-				from := min(left+text-1, x+w-1)
+				// From a column before the text to the border. A menu's
+				// choice has no keys before its name.
+				from := left + text - 1
+				if l.Name != "" {
+					from = left - 1
+				}
+				from = min(from, x+w-1)
 				s.Fill(from, row, x+w-1-from, style)
 			} else {
 				keyStyle = style
@@ -421,6 +450,10 @@ func (h *Help) Draw(s *term.Screen, st colors.Styles) {
 			}
 		}
 		bold, rule := keyStyle.With(term.Bold), st.Border.On(keyStyle)
+		if l.Name != "" {
+			h.drawChoice(s, st, l, left, right, row, style, h.Offset+i == h.Selected)
+			continue
+		}
 		if !l.selectable() {
 			if l.Dim {
 				// A note, as why a side isn't offered.
@@ -479,6 +512,32 @@ func (h *Help) Draw(s *term.Screen, st colors.Styles) {
 	if h.Offset+inner < len(h.Lines) {
 		s.Label(x+w-4, y+bh-1, 1, "▼", st.Accent.With(term.Bold))
 	}
+}
+
+// drawChoice draws the menu's choice l at row, between the columns left
+// and right, in style. The name is bold with its key highlighted, and the
+// text follows dimmed, for the names to stand out. On the selected row the
+// text is drawn in the plain style instead, to stay easy to read. An
+// unavailable choice is dimmed whole, its name too.
+func (h *Help) drawChoice(s *term.Screen, st colors.Styles, l HelpLine, left, right, row int, style term.Style, selected bool) {
+	if l.Dim {
+		style = style.With(term.Dim)
+	}
+	textStyle := style
+	if !selected {
+		textStyle = style.With(term.Dim)
+	}
+	label := func(col int, text string, style term.Style) {
+		if left+col < right {
+			s.Label(left+col, row, right-left-col, text, style)
+		}
+	}
+	bold := style.With(term.Bold)
+	label(0, l.Name, bold)
+	if name := []rune(l.Name); l.Hot > 0 && l.Hot <= len(name) && l.Hot-1 < right-left {
+		s.Set(left+l.Hot-1, row, name[l.Hot-1], 1, bold.On(st.QuitKey))
+	}
+	label(h.nameColumn(), l.Text, textStyle)
 }
 
 // drawLine draws the horizontal line at index i of Lines, at row, joining

@@ -729,6 +729,10 @@ waits for it.
   selection moves with j and G, other keys are ignored, and Esc closes the
   popup. The Open and Extract popups' own keys o and x choose both sides, and e
   closes the Edit popup.
+  In a popup listing actions, a row's key chooses the row at once, even g,
+  which would otherwise wait for a second g. Without a row on g, gg selects
+  the first row. Enter chooses the selected row, a key with Alt or without a
+  row does nothing, and Esc is passed to the caller.
   Attribute tests cover ignoring owners and times beside git and omitting
   modes or owners absent from an archive.
 
@@ -831,6 +835,11 @@ waits for it.
   left out when a size isn't known, as in a git revision. The filter's label
   names no mode. Help leaves out the keys for comparing and the list of
   marks, and every Help text that spectate replaces must still match a row.
+  The Actions popup's rows draw their names in bold with the letter of their
+  key highlighted, underlined without colour, and a name lacking its key
+  followed by it in parentheses. Their texts are lined up after the names, and
+  dimmed except on the selected row. An unavailable row is dimmed whole, also
+  without colour.
 - **colors:** `BINATE_COLORS` with every key, 256-colour and truecolour values,
   unknown keys, values with other characters, empty values, and `NO_COLOR`.
 - **landlock:** each test process applies a policy and tries one operation.

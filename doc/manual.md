@@ -1431,27 +1431,35 @@ with what is chosen.
 ### Actions
 
 **a** opens a popup, in the style of the Compare popup, listing actions to run
-on the selected entry, each with its key:
+on the selected entry by name:
 
-    2  SHA-256  checksum of each side
-    3  SHA-384  checksum of each side
-    5  SHA-512  checksum of each side
-    x  Extract  copy it into the extract directory
+    SHA-256  checksum of each side
+    SHA-384  checksum of each side
+    SHA-512  checksum of each side
+    Extract  copy it into the extract directory
+
+Each name is in bold, with the letter of its key highlighted, the first one in
+the name regardless of case, as the **2** of **SHA-256** and the **x** of
+**Extract**. The letter takes **quitkey**, yellow, or is underlined without
+colour (see [Environment](#environment)). A name that lacks its key is followed
+by it in parentheses. The descriptions are dimmed for the names to stand out,
+except on the selected row.
 
 **Extract** works like **x** in the tree and is dimmed when extraction is
 off (see [Extracting](#extracting)). In git mode, the commit actions
 follow (see [Commits](#commits)). They are dimmed for entries with no commit
 on either side.
 
-    m  Commit message  commit that last changed it, as git show
-    d  Commit diff     trees before and after that commit
-    s  Commit stat     files that commit changed, as git show --stat
+    Commit message  commit that last changed it, as git show
+    Commit diff     trees before and after that commit
+    Commit stat     files that commit changed, as git show --stat
 
 **j**, **k** and the other keys that move through Help move the selection, and
-**Enter** runs the selected action, as does its key at once. **Esc** closes the
-popup. An action that can't run on the entry, as a checksum of a directory, is
-dimmed, and choosing it closes the popup and says why in the status bar, as
-**SHA-256 needs a regular file on a side**.
+**Enter** runs the selected action. A row's key runs it at once, even a key that
+otherwise moves the selection. **Esc** closes the popup. An action that can't
+run on the entry, as a checksum of a directory, is dimmed whole, its name too,
+and choosing it closes the popup and says why in the status bar, as **SHA-256
+needs a regular file on a side**.
 
 An action's result replaces the preview, below a divider titled with the
 action's name, or, on a terminal too short for the preview, the panels. On one
@@ -2026,7 +2034,8 @@ The keys of **BINATE_COLORS**, with their defaults:
 - **quit** (97;41): the quit prompt and error popups, white on red.
 - **quitfocus** (1;97;44): the quit prompt's focused button, bold white on blue.
 - **quitkey** (1;93): the **x** of the **Exit** button, bold yellow, over the
-  button's own colour, and the letters of the Compare popup's rows.
+  button's own colour, and the letters of the Compare popup's rows and of the
+  Actions popup's rows that are their keys.
 
 Text and marks use only the 16 ANSI colours by default, so they follow the
 terminal's palette, light or dark. The backgrounds are faint tints for a dark
