@@ -122,29 +122,14 @@ func whyNotOpenable(n *scan.Node, single bool) []string {
 	}
 }
 
-// openerKey handles a key while the Open popup is open, and reports
-// whether it's still open: o opens both sides, h and l, or Left and
-// Right, one, the keys that move through Help move the selection, and
-// Enter or Space open the selected row's. Esc closes it. The scan's lock
-// must be held.
+// openerKey handles a key while the Open popup is open, as
+// sidePickerKey does, with o for both sides, and reports whether it's
+// still open. The sides chosen are opened. The scan's lock must be
+// held.
 func (t *TreeScreen) openerKey(k term.Key) bool {
-	p := t.opener
-	which := -1
-	switch {
-	case k == term.Key{Code: term.KeyEnter} || k == term.Rune(' '):
-		which = p.Side()
-	case listKey(p.Help, t.last, k):
-	case k == term.Rune('o'):
-		which = view.BothSides
-	case k == term.Rune('h') || k == term.Key{Code: term.KeyLeft}:
-		which = 0
-	case k == term.Rune('l') || k == term.Key{Code: term.KeyRight}:
-		which = 1
-	case k.Code == term.KeyEsc:
-		return false
-	}
-	if which < 0 {
-		return true
+	which, open := sidePickerKey(t.opener, t.last, k, 'o')
+	if which == noSide {
+		return open
 	}
 	if n := t.model.SelectedNode(); n != nil {
 		t.open(n, [2]bool{which != 1, which != 0})

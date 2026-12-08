@@ -723,7 +723,12 @@ waits for it.
   opened from a side shown on its own. The header shows a path compared in an
   archive after a colon, linking to the archive's file. The commit picker opens
   a shared commit directly and lists the available sides when a choice is
-  needed.
+  needed. Its callback for going back runs once Esc closes it, and not after a
+  side is chosen. The popups choosing a side share their keys. Enter, Space, h,
+  l, Left and Right choose a side, but not one the popup leaves out. The
+  selection moves with j and G, other keys are ignored, and Esc closes the
+  popup. The Open and Extract popups' own keys o and x choose both sides, and e
+  closes the Edit popup.
   Attribute tests cover ignoring owners and times beside git and omitting
   modes or owners absent from an archive.
 

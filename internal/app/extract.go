@@ -103,27 +103,14 @@ func (t *TreeScreen) startExtract(n *scan.Node) {
 	t.askExtract(n, can)
 }
 
-// extractorKey handles a key while the Extract popup is open, and reports
-// whether it's still open, as openerKey does, with x for both sides. The
-// scan's lock must be held.
+// extractorKey handles a key while the Extract popup is open, as
+// sidePickerKey does, with x for both sides, and reports whether it's
+// still open. The sides chosen are asked where to extract. The scan's
+// lock must be held.
 func (t *TreeScreen) extractorKey(k term.Key) bool {
-	p := t.extractor
-	which := -1
-	switch {
-	case k == term.Key{Code: term.KeyEnter} || k == term.Rune(' '):
-		which = p.Side()
-	case listKey(p.Help, t.last, k):
-	case k == term.Rune('x'):
-		which = view.BothSides
-	case k == term.Rune('h') || k == term.Key{Code: term.KeyLeft}:
-		which = 0
-	case k == term.Rune('l') || k == term.Key{Code: term.KeyRight}:
-		which = 1
-	case k.Code == term.KeyEsc:
-		return false
-	}
-	if which < 0 {
-		return true
+	which, open := sidePickerKey(t.extractor, t.last, k, 'x')
+	if which == noSide {
+		return open
 	}
 	if n := t.model.SelectedNode(); n != nil {
 		t.askExtract(n, [2]bool{which != 1, which != 0})

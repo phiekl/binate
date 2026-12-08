@@ -119,7 +119,9 @@ func TestCommitPickerKeys(t *testing.T) {
 		{[]term.Key{term.Key{Code: term.KeyEsc}}, ""},
 	} {
 		var ran string
+		closed := 0
 		p, _ := pickCommit(sides, "title", func(cs commitSide) { ran = cs.ch.ID })
+		p.closed = func() { closed++ }
 		for i, k := range tt.keys {
 			if open := p.Key(s, k); open != (i < len(tt.keys)-1) {
 				t.Errorf("%v: open %v after %v", tt.keys, open, k)
@@ -127,6 +129,15 @@ func TestCommitPickerKeys(t *testing.T) {
 		}
 		if ran != tt.ran {
 			t.Errorf("%v: ran %q, want %q", tt.keys, ran, tt.ran)
+		}
+		// Esc, which closes the popup without a side chosen, calls
+		// closed, and choosing a side doesn't.
+		want := 0
+		if tt.ran == "" {
+			want = 1
+		}
+		if closed != want {
+			t.Errorf("%v: closed called %d times, want %d", tt.keys, closed, want)
 		}
 		// The side chosen is selected, should the popup open again.
 		if tt.ran != "" && sides[p.popup.Side()].ch.ID != tt.ran {

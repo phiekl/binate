@@ -182,26 +182,47 @@ func (a *App) editOne(sides [2]EditSide, done EditDone) []string {
 	return nil
 }
 
-// Key handles a key while the popup is open, and reports whether it's
-// still open: h and l, or Left and Right, edit a side the popup lists, the
-// keys that move through Help move the selection, and Enter or Space edit
-// the selected side. Other keys are ignored.
-func (e *editor) Key(k term.Key) bool {
+// noSide is what sidePickerKey returns when a key chooses no side.
+const noSide = -1
+
+// sidePickerKey handles the key k while the side picker p is open on
+// the screen s, and returns the side chosen, 0 for the left, 1 for the
+// right or view.BothSides, or noSide, and whether the popup is still
+// open. Enter and Space choose the selected side, h or Left the left
+// side and l or Right the right one, each only when the popup lists it,
+// and the keys that move through Help move the selection. own is the
+// key that opens the popup, or 0 for none. It chooses both sides when
+// the popup lists a row for both, and closes the popup otherwise. Esc
+// closes the popup, and other keys are ignored.
+func sidePickerKey(p *view.SidePopup, s *term.Screen, k term.Key, own rune) (side int, open bool) {
 	switch {
 	case k == term.Key{Code: term.KeyEnter} || k == term.Rune(' '):
-		e.run(e.popup.Side())
-		return false
-	case listKey(e.popup.Help, e.app.screen, k):
-	case (k == term.Rune('h') || k == term.Key{Code: term.KeyLeft}) && e.popup.Offers(0):
-		e.run(0)
-		return false
-	case (k == term.Rune('l') || k == term.Key{Code: term.KeyRight}) && e.popup.Offers(1):
-		e.run(1)
-		return false
-	case k == term.Rune('e') || k.Code == term.KeyEsc:
-		return false
+		return p.Side(), false
+	case listKey(p.Help, s, k):
+	case own != 0 && k == term.Rune(own):
+		if p.Offers(view.BothSides) {
+			return view.BothSides, false
+		}
+		return noSide, false
+	case (k == term.Rune('h') || k == term.Key{Code: term.KeyLeft}) && p.Offers(0):
+		return 0, false
+	case (k == term.Rune('l') || k == term.Key{Code: term.KeyRight}) && p.Offers(1):
+		return 1, false
+	case k.Code == term.KeyEsc:
+		return noSide, false
 	}
-	return true
+	return noSide, true
+}
+
+// Key handles a key while the popup is open, as sidePickerKey does, and
+// reports whether it's still open. A side chosen is edited, and e, which
+// opens the popup, closes it.
+func (e *editor) Key(k term.Key) bool {
+	i, open := sidePickerKey(e.popup, e.app.screen, k, 'e')
+	if i != noSide {
+		e.run(i)
+	}
+	return open
 }
 
 // Draw draws the popup.

@@ -115,29 +115,18 @@ func commitLabel(ch source.Change) []display.Glyph {
 	return display.Name(strings.TrimSpace(ch.ID[:min(len(ch.ID), 12)] + " " + ch.Subject))
 }
 
-// Key handles a key while the popup is open, and reports whether it's
-// still open: h and l, or Left and Right, choose a side listed, the keys that
-// move through Help move the selection, Enter or Space choose the selected
-// side, and Esc closes it.
+// Key handles a key while the popup is open, as sidePickerKey does, and
+// reports whether it's still open. A side chosen is run, and closed is
+// called once Esc closes the popup.
 func (p *commitPicker) Key(s *term.Screen, k term.Key) bool {
+	i, open := sidePickerKey(p.popup, s, k, 0)
 	switch {
-	case k == term.Key{Code: term.KeyEnter} || k == term.Rune(' '):
-		p.choose(p.popup.Side())
-		return false
-	case listKey(p.popup.Help, s, k):
-	case (k == term.Rune('h') || k == term.Key{Code: term.KeyLeft}) && p.popup.Offers(0):
-		p.choose(0)
-		return false
-	case (k == term.Rune('l') || k == term.Key{Code: term.KeyRight}) && p.popup.Offers(1):
-		p.choose(1)
-		return false
-	case k.Code == term.KeyEsc:
-		if p.closed != nil {
-			p.closed()
-		}
-		return false
+	case i != noSide:
+		p.choose(i)
+	case !open && p.closed != nil:
+		p.closed()
 	}
-	return true
+	return open
 }
 
 // choose runs the side i, selected should the popup open again.

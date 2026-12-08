@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pxy.se/go/binate/internal/colors"
+	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/scan"
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/term"
@@ -283,6 +284,61 @@ func TestErrorPopup(t *testing.T) {
 	a.key(term.Ctrl('c'))
 	if a.errTitle != "" || !a.confirming || a.quit {
 		t.Errorf("Ctrl+C: popup %q, prompt %v, quit %v", a.errTitle, a.confirming, a.quit)
+	}
+}
+
+// TestSidePickerKey checks the keys that every popup choosing a side
+// shares. A popup's own key chooses both sides where it lists a row for
+// both, as Open and Extract do, and closes it otherwise, as Edit does. A
+// side the popup doesn't list can't be chosen with its key.
+func TestSidePickerKey(t *testing.T) {
+	s := term.NewScreen(100, 30)
+	open := func() *view.SidePopup { return view.NewOpenPopup("", "/l", "/r") }
+	extract := func() *view.SidePopup { return view.NewExtractPopup("", "/l", "/r") }
+	edit := func() *view.SidePopup { return view.NewEditPopup("", "/l", "/r", [2]string{"missing", ""}) }
+	commit := func() *view.SidePopup {
+		return view.NewSidePopup("title", display.Name("a"), display.Name("b"), [2]string{})
+	}
+	enter, esc := term.Key{Code: term.KeyEnter}, term.Key{Code: term.KeyEsc}
+	left, right := term.Key{Code: term.KeyLeft}, term.Key{Code: term.KeyRight}
+	for _, tt := range []struct {
+		name  string
+		popup func() *view.SidePopup
+		own   rune
+		// keys are pressed in turn, each but the last leaving the popup
+		// open without a side chosen. The last gives side and open.
+		keys []term.Key
+		side int
+		open bool
+	}{
+		{"Open, Enter", open, 'o', []term.Key{enter}, view.BothSides, false},
+		{"Open, o", open, 'o', []term.Key{term.Rune('o')}, view.BothSides, false},
+		{"Open, h", open, 'o', []term.Key{term.Rune('h')}, 0, false},
+		{"Open, Right", open, 'o', []term.Key{right}, 1, false},
+		{"Open, j and Space", open, 'o', []term.Key{term.Rune('j'), term.Rune(' ')}, 0, false},
+		{"Open, G and Enter", open, 'o', []term.Key{term.Rune('G'), enter}, 1, false},
+		{"Open, other keys", open, 'o', []term.Key{term.Rune('x'), term.Rune('e')}, noSide, true},
+		{"Open, Esc", open, 'o', []term.Key{term.Rune('x'), esc}, noSide, false},
+		{"Extract, x", extract, 'x', []term.Key{term.Rune('o'), term.Rune('x')}, view.BothSides, false},
+		{"Extract, l", extract, 'x', []term.Key{term.Rune('l')}, 1, false},
+		{"Edit, Enter", edit, 'e', []term.Key{enter}, 1, false},
+		{"Edit, unlisted side", edit, 'e', []term.Key{term.Rune('h'), left, term.Rune('l')}, 1, false},
+		{"Edit, e", edit, 'e', []term.Key{term.Rune('e')}, noSide, false},
+		{"commit, Left", commit, 0, []term.Key{left}, 0, false},
+		{"commit, other keys", commit, 0, []term.Key{term.Rune('e'), term.Rune('o')}, noSide, true},
+		{"commit, Esc", commit, 0, []term.Key{esc}, noSide, false},
+	} {
+		p := tt.popup()
+		for i, k := range tt.keys {
+			side, open := sidePickerKey(p, s, k, tt.own)
+			wantSide, wantOpen := noSide, true
+			if i == len(tt.keys)-1 {
+				wantSide, wantOpen = tt.side, tt.open
+			}
+			if side != wantSide || open != wantOpen {
+				t.Errorf("%s: %v gave side %d, open %v, want %d, %v", tt.name, k, side, open, wantSide, wantOpen)
+			}
+		}
 	}
 }
 
