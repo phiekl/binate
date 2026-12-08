@@ -484,8 +484,7 @@ sides, even where a symlink names its git directory by another path.
 Three actions of the Actions popup, **a**, act on the commit that last changed
 the selected entry, the one its panel shows: **Commit message**, its key **m**,
 shows it, **Commit diff**, **d**, compares the trees before and after it, and
-**Commit stat**, **s**, counts the lines it changed. The diff view has them too:
-there, **a** opens a popup listing these three alone. If both sides share the
+**Commit stat**, **s**, counts the lines it changed. If both sides share the
 same commit, the action opens it directly. Otherwise, a picker titled
 **Select side's commit to show**, **to compare** or **to count** lists the
 available commits with their 12-digit abbreviations and subjects.
@@ -1801,10 +1800,6 @@ lines, the whole file is shown.
 - **f**: Show the full files, or only the changes with context.
 
 - **e**: Edit a side (see [Editing](#editing)).
-
-- **a**: In git mode, show the commit that last changed a side, or compare the
-  trees before and after it, from a popup like the tree's Actions (see
-  [Commits](#commits)).
 
 - **Esc**: Go back to the tree.
 

@@ -178,7 +178,6 @@ var diffHelp = []HelpLine{
 	key("wrap long lines", "w"),
 	key("full file or changes with context", "f"),
 	key("edit a side in $VISUAL or $EDITOR", "e"),
-	key("show, compare or count the commit that last changed a side (git)", "a"),
 	key("exit binate", "Ctrl+c"),
 	{},
 	{Text: "Comparison marks"},
@@ -207,7 +206,6 @@ var (
 		"previous change":                   "",
 		"full file or changes with context": "",
 		"edit a side in $VISUAL or $EDITOR": "edit the file in $VISUAL or $EDITOR",
-		"show, compare or count the commit that last changed a side (git)": "show, compare or count the commit that last changed the file (git)",
 	}
 )
 

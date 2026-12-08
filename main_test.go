@@ -2183,8 +2183,11 @@ func TestGitTrees(t *testing.T) {
 
 	pt.Write("\r")
 	screen("| │2 TWO")
-	// From the diff view too, back to it.
+	pressEsc(pt)
+	screen("[1 identical] [1 left] [1 right] [1 contents]")
+	// The right side's commit is the second, whose trees are compared too.
 	pt.Write("ad")
+	screen("Select side's commit to compare")
 	pt.Write("l")
 	screen("[1 left] [1 right] [1 contents]")
 	scr = screen("path │ " + second[:7] + "^:dir/changed")
@@ -2196,9 +2199,7 @@ func TestGitTrees(t *testing.T) {
 	pressEsc(pt)
 	screen(actions)
 	pressEsc(pt)
-	screen("| │2 TWO")
-	pt.Write("\x1b")
-	screen("[1 contents]")
+	screen("[1 identical] [1 left] [1 right] [1 contents]")
 	quit(t, pt, offset, "x")
 	pt.Wait(offset, leaveScreen)
 	if code := pt.Exit(); code != 0 {

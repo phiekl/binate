@@ -292,8 +292,8 @@ func TestDiffComparesWhatGitRecords(t *testing.T) {
 			Styles: colors.Default(), Compare: asked,
 			Left: Source{Root: tc.left}, Right: Source{Root: tc.right},
 		})
-		if d.view.Compare != tc.want || d.opts.Compare != tc.want {
-			t.Errorf("%s: comparing %v, %v, want %v", tc.name, d.view.Compare, d.opts.Compare, tc.want)
+		if d.view.Compare != tc.want {
+			t.Errorf("%s: comparing %v, want %v", tc.name, d.view.Compare, tc.want)
 		}
 	}
 }

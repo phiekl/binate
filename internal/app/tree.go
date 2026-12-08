@@ -950,8 +950,8 @@ func (t *TreeScreen) openFile(n *scan.Node) {
 		// Edited in the diff view, the entry's panels are read again too, as
 		// after editing in the tree.
 		Edited:  func(side int) { t.entryEdited(side, path) },
-		Compare: t.opts.Compare, Excludes: t.opts.Excludes,
-		Single: t.single,
+		Compare: t.opts.Compare,
+		Single:  t.single,
 	})
 	if err := d.Load(); err != nil {
 		t.app.ShowError(unableToOpen, errorTexts(err)...)
