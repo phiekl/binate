@@ -43,6 +43,9 @@ type DiffView struct {
 	Notice string
 	// Stats is what the panels show of the two files.
 	Stats [2]StatSide
+	// Action, if set, is an action's result on the files, shown in place
+	// of the panels.
+	Action *ActionResult
 	// Compare is the attributes whose differences the panels mark; 0
 	// means the default.
 	Compare scan.Attrs
@@ -339,15 +342,24 @@ func (v *DiffView) Draw(s *term.Screen) {
 	if v.HasChanges() && !v.Single {
 		item = brighten(v.Styles.Changed)
 	}
-	drawPanels(s, p, 1+h, panel, v.Stats, compare, v.Home, item, v.Styles)
+	notice := v.Notice
+	switch {
+	case v.Action != nil && panel > 0:
+		drawDividers(s, p, 1+h, v.Styles)
+		drawAction(s, p, 2+h, panel, v.Action, v.Styles)
+	case v.Action != nil && notice == "":
+		notice = v.Action.Title + " needs a taller terminal"
+	default:
+		drawPanels(s, p, 1+h, panel, v.Stats, compare, v.Home, item, v.Styles)
+	}
 	if v.Message != "" {
 		drawNote(s, p.LeftX, 1, p.LeftW, h, v.Message, v.Styles)
-		v.drawStatus(s, s.H-1)
+		v.drawStatus(s, s.H-1, notice)
 		return
 	}
 	if v.failed() {
 		drawSideErrors(s, p, 1, h, v.SideErrors, v.Styles)
-		v.drawStatus(s, s.H-1)
+		v.drawStatus(s, s.H-1, notice)
 		return
 	}
 	if len(v.Rows) == 0 {
@@ -357,7 +369,7 @@ func (v *DiffView) Draw(s *term.Screen) {
 		}
 	}
 	v.drawLines(s, p, 1, h, lines[v.Top:])
-	v.drawStatus(s, s.H-1)
+	v.drawStatus(s, s.H-1, notice)
 }
 
 // drawLines draws up to h of lines from row y.
@@ -558,15 +570,15 @@ func (v *DiffView) Counts() (changed, left, right int) {
 	return
 }
 
-func (v *DiffView) drawStatus(s *term.Screen, y int) {
+func (v *DiffView) drawStatus(s *term.Screen, y int, notice string) {
 	st := v.Styles
 	var items []barItem
 	add := func(text string, style term.Style) {
 		items = append(items, barItem{text: text, style: style})
 	}
 	switch {
-	case v.Notice != "":
-		items = append(items, barItem{text: v.Notice, style: st.Status, note: true})
+	case notice != "":
+		items = append(items, barItem{text: notice, style: st.Status, note: true})
 	case v.Single && v.Message == "" && !v.failed():
 		n := len(v.L.Lines)
 		add(fmt.Sprintf("%d %s", n, plural(n, "line", "lines")), st.Plain)

@@ -162,8 +162,8 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **N**: Go to the previous change.
 - **f**: Show the full files, or only the changes.
 - **w**: Wrap long lines, or not.
-- **e**: Edit a side.
-- **Esc**: Go back to the tree.
+- **Enter**: Open the menu of the files shown, as in the tree but without Diff.
+- **Esc**: Close an action's result, or go back to the tree.
 
 ### Everywhere
 
@@ -176,8 +176,7 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
   style of **LS_COLORS**, such as **changed=33:select=48;5;238**.
 - **NO_COLOR**: If set and not empty, turns colour off.
 - **COLORTERM**, **TERM**: Whether to use truecolour backgrounds.
-- **VISUAL**, **EDITOR**: The editor that **Edit** and the diff view's **e**
-  run.
+- **VISUAL**, **EDITOR**: The editor that **Edit** in the menu runs.
 - **BINATE_EXTRACT_DIR**: Directory to extract into instead of a new
   directory in **TMPDIR**. An empty value disables extraction.
   **--extract-dir** overrides this variable, including when passed an empty

@@ -618,15 +618,17 @@ func TestCompareKeys(t *testing.T) {
 	}
 }
 
-// TestDiffEditRefreshesTreePanels checks that an edit in the diff view opened
-// from the tree has the tree's panels read the entry again, as an edit in
-// the tree does, rather than show its size from before.
+// TestDiffEditRefreshesTreePanels checks that an edit chosen in the menu
+// of the diff view opened from the tree has the tree's panels read the
+// entry again, as an edit in the tree does, rather than show its size from
+// before. The diff view shows the file as edited too.
 func TestDiffEditRefreshesTreePanels(t *testing.T) {
 	left := writeTestFiles(t, map[string]string{"f": "12345"})
 	right := writeTestFiles(t, map[string]string{"f": "12345"})
 	s := scan.Start(source.Disk(left), source.Disk(right), scan.Options{}, nil)
 	s.Wait()
 	a := testApp(80, 40)
+	a.HasEditor = true
 	ts := &TreeScreen{
 		app: a, scan: s, model: tree.New(s.Root), height: 40, stats: statReader{app: a},
 		view:  &view.TreeView{Styles: colors.Default(), Left: left, Right: right},
@@ -656,14 +658,75 @@ func TestDiffEditRefreshesTreePanels(t *testing.T) {
 	if !ok {
 		t.Fatal("The diff view did not open")
 	}
+	d.Key(term.Key{Code: term.KeyEnter})
+	d.Key(term.Rune('e'))
+	if d.entry.edit == nil {
+		t.Fatal("Enter and e in the diff view offered no side to edit")
+	}
+	// The editor writes the file and exits.
 	if err := os.WriteFile(filepath.Join(left, "f"), []byte(strings.Repeat("x", 25)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	d.edited(0)
+	d.entry.edit.done(0)
+	if got := d.view.L.Lines; len(got) != 1 || string(got[0]) != strings.Repeat("x", 25) {
+		t.Errorf("the diff view shows %q after the edit", got)
+	}
 	d.back()
 	if got := size(); got != 25 {
 		t.Errorf("size %d after the edit in the diff view, want 25", got)
 	}
+}
+
+// TestDiffEditsRecheckInPlace checks that a second edit made in the diff
+// view, while the recheck of the first waits to be noticed, has the entry
+// compared again without going back to the tree. The entry then has the
+// size the second edit left, which the menu and the panels show.
+func TestDiffEditsRecheckInPlace(t *testing.T) {
+	left := writeTestFiles(t, map[string]string{"f": "1"})
+	right := writeTestFiles(t, map[string]string{"f": "12"})
+	s := scan.Start(source.Disk(left), source.Disk(right), scan.Options{}, nil)
+	s.Wait()
+	a := testApp(80, 40)
+	a.HasEditor = true
+	ts := &TreeScreen{
+		app: a, scan: s, model: tree.New(s.Root), height: 40, stats: statReader{app: a},
+		view:  &view.TreeView{Styles: colors.Default(), Left: left, Right: right},
+		roots: [2]source.Root{source.Disk(left), source.Disk(right)},
+	}
+	a.Main = ts
+	ts.openFile(s.Root.Find("f"))
+	d, ok := a.Main.(*DiffScreen)
+	if !ok {
+		t.Fatal("The diff view did not open")
+	}
+	// Each edit writes the right side, as the editor would, and exits.
+	edit := func(text string) {
+		t.Helper()
+		d.Key(term.Key{Code: term.KeyEnter})
+		d.Key(term.Rune('e'))
+		if d.entry.edit == nil {
+			t.Fatal("Enter and e in the diff view offered no side to edit")
+		}
+		if err := os.WriteFile(filepath.Join(right, "f"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		d.entry.edit.done(1)
+		d.entry.edit = nil
+	}
+	edit("123")
+	<-ts.recheckDone
+	edit("12345")
+	for range 500 {
+		d.Tick()
+		s.Lock()
+		size := s.Root.Find("f").Side(true).Size
+		s.Unlock()
+		if size == 5 {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Error("the entry was not compared again after the second edit")
 }
 
 // Sides not in the file system, as git revisions, record no owners or

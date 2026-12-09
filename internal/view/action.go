@@ -7,6 +7,8 @@ package view
 import (
 	"unicode"
 
+	"pxy.se/go/binate/internal/colors"
+
 	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/term"
 )
@@ -158,9 +160,10 @@ func valueLines(value string, w, h int) []string {
 }
 
 // drawAction draws the result res in h rows from row y, below a divider
-// at row y-1 titled with the action's name.
-func (v *TreeView) drawAction(s *term.Screen, p Panes, y, h int, res *ActionResult) {
-	st := v.Styles
+// at row y-1 titled with the action's name, in st. The tree draws it in
+// place of the preview or the panels, and the diff view in place of the
+// panels.
+func drawAction(s *term.Screen, p Panes, y, h int, res *ActionResult, st colors.Styles) {
 	for i, x := range []int{p.LeftBox, p.RightBox} {
 		if w := []int{p.LeftBoxW, p.RightBoxW}[i]; w > 6 {
 			s.Label(x+2, y-1, w-4, " "+res.Title+" ", st.Border.With(term.Bold))

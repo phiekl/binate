@@ -737,14 +737,15 @@ func TestHelpKeys(t *testing.T) {
 		return strings.Join(rows, "\n")
 	}
 	tree, diff := join(TreeHelp), join(DiffHelp(false))
-	// Ctrl+c exits from both; Esc goes back to the tree from the diff view,
-	// before Ctrl+c, and ends a search or a filter in the tree.
+	// Ctrl+c exits from both. In the diff view, Esc closes an action's
+	// result or goes back to the tree, listed before Ctrl+c. In the tree, it
+	// ends a search or a filter.
 	for _, text := range []string{tree, diff} {
 		if !strings.Contains(text, "Ctrl+c exit binate") {
 			t.Errorf("help lacks Ctrl+c:\n%s", text)
 		}
 	}
-	if !strings.Contains(diff, "Esc return to the tree\nCtrl+c exit binate") {
+	if !strings.Contains(diff, "Esc close an action's result, or return to the tree\nCtrl+c exit binate") {
 		t.Errorf("The diff view's help from a tree lacks Esc:\n%s", diff)
 	}
 	if strings.Count(tree, "Esc") != 1 || !strings.Contains(tree, "Esc close an action's result, end the search, or clear the filter") {

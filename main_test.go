@@ -1519,10 +1519,12 @@ func TestEditInDiffView(t *testing.T) {
 	screen("[1 contents]")
 	chooseInMenu(t, pt, offset, "d")
 	screen("| │2 c")
+	// The diff view's menu leaves Diff out, as the files are shown.
+	menuWithout(t, pt, offset, "Diff")
 
 	// Replaced by rename, as vim saves: the diff view reads it again.
 	e.do(`rename:a\nX\n`)
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	screen("Select side to edit")
 	pt.Write("h")
 	scr := screen("2 X")
@@ -1531,7 +1533,7 @@ func TestEditInDiffView(t *testing.T) {
 	}
 	// Edited to match: no differences, and the tree's mark follows.
 	e.do(`rename:a\nc\n`)
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	screen("Select side to edit")
 	pt.Write("\x1b[D")
 	screen("no differences")
@@ -1552,7 +1554,7 @@ func TestEditInDiffView(t *testing.T) {
 	chooseInMenu(t, pt, offset, "d")
 	screen("no differences")
 	e.do("delete")
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	screen("Select side to edit")
 	pt.Write("h")
 	scr = screen("│Failed reading this file (no such file or     │   │Unable to compare files due to an error on the │")
@@ -1593,13 +1595,11 @@ func TestEditWithoutEditor(t *testing.T) {
 	right := writeFiles(t, map[string]string{"f.txt": "two\n"})
 	pt, offset := startInTerminal(t, left, right)
 	pt.WaitScreen(100, 30, offset, "[1 contents]")
-	// The menu leaves Edit out, and e in the diff view says why.
+	// The menu leaves Edit out, in the tree and in the diff view.
 	menuWithout(t, pt, offset, "Edit")
 	chooseInMenu(t, pt, offset, "d")
 	pt.WaitScreen(100, 30, offset, "[1 changed]")
-	pt.Write("e")
-	pt.WaitScreen(100, 30, offset, "Environment variable VISUAL or EDITOR must be set.")
-	// Ctrl+C closes the popup, and asks to quit.
+	menuWithout(t, pt, offset, "Edit")
 	quit(t, pt, offset, "x")
 	pt.Exit()
 }

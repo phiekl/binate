@@ -112,7 +112,7 @@ func TestSingleNameKeys(t *testing.T) {
 		t.Errorf("file view:\n%s", got)
 	}
 	pt.Write("?")
-	got = screen("edit the file in $VISUAL or $EDITOR")
+	got = screen("open the file's menu, to edit, open, extract and more")
 	for _, unwanted := range []string{"next change", "Comparison marks"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("file view's help with %q:\n%s", unwanted, got)

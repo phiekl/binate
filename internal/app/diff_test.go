@@ -110,8 +110,8 @@ func TestLoadReadsASideCreatedSince(t *testing.T) {
 	if rows := d.view.Rows; len(rows) != 1 || rows[0].Kind != diff.Same {
 		t.Errorf("rows after %+v", rows)
 	}
-	if why := d.right.editSide().Why; why != "" {
-		t.Errorf("the created side can't be edited: %s", why)
+	if d.right.Missing {
+		t.Error("the created side is still missing")
 	}
 }
 

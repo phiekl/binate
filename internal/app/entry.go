@@ -21,13 +21,21 @@ import (
 // it keys with Key, and calls Tick from its own Tick.
 type entryActions struct {
 	// tree is the tree whose entries are acted on. Its roots, scan and
-	// readers are used, and the entry acted on is its selection.
+	// readers are used.
 	tree *TreeScreen
 	// host is the screen that shows the popups, which going back from a
 	// screen opened from them returns to. message is the host's status bar
 	// message.
 	host    Screen
 	message *string
+	// at, if set, is the path of the entry acted on, which the host shows,
+	// as the diff view shows its files. The menu then leaves out Diff, as
+	// the entry is shown already. Otherwise the entry acted on is the
+	// tree's selection.
+	at string
+	// edited, if set, is called after an edit, once the tree has been told
+	// of it, for the host to show the entry anew.
+	edited func()
 	// last is the screen last drawn on, for scrolling the popups.
 	last *term.Screen
 
@@ -58,15 +66,24 @@ type entryActions struct {
 	extracting    *extraction
 }
 
+// entryHost is a screen that hosts what acts on an entry, which hosted
+// returns, or nil if it hosts none.
+type entryHost interface {
+	hosted() *entryActions
+}
+
 // back shows the host again, as when going back from a screen opened from
 // the menu.
 func (e *entryActions) back() {
 	e.tree.app.Main = e.host
 }
 
-// entry returns the entry acted on, the tree's selection, or nil if
-// nothing is selected. The scan's lock must be held.
+// entry returns the entry acted on, the one at e.at or else the tree's
+// selection, or nil if there is none. The scan's lock must be held.
 func (e *entryActions) entry() *scan.Node {
+	if e.at != "" {
+		return e.tree.model.Root.Find(e.at)
+	}
 	return e.tree.model.SelectedNode()
 }
 
@@ -200,7 +217,12 @@ func (e *entryActions) editTargetOf(n *scan.Node) *editTarget {
 func (e *entryActions) startEdit(target *editTarget) {
 	t := e.tree
 	path := target.path
-	ed, why := t.app.Edit(target.sides, t.home, t.single, func(side int) { t.entryEdited(side, path) })
+	ed, why := t.app.Edit(target.sides, t.home, t.single, func(side int) {
+		t.entryEdited(side, path)
+		if e.edited != nil {
+			e.edited()
+		}
+	})
 	e.edit = ed
 	if why != nil {
 		t.app.ShowError(unableToEdit, why...)

@@ -131,15 +131,15 @@ waits for it.
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
   once, and no colour at all under `NO_COLOR`.
-- **Editing:** a fake editor script, run by the parent from Edit in the tree's
-  menu or e in the diff view, that changes a file, rewrites it by renaming a new
+- **Editing:** a fake editor script, run by the parent from Edit in the menu, in
+  the tree or the diff view, that changes a file, rewrites it by renaming a new
   file over it, and deletes it. The tree's marks and counts and the diff view's
   contents follow, and a file deleted from the diff view says so in its box. The
   popup shows both paths, opens the one selected with Down and Enter, ignores
   other keys and closes on Esc and e. With one editable side it lists that side
   alone, says why the other can't be edited and ignores the other side's key.
-  The tree's menu leaves Edit out for a directory and when no editor is set.
-  Without an editor, e in the diff view says why in a red popup.
+  The menu leaves Edit out for a directory and when no editor is set, in the
+  diff view too. The diff view's menu leaves Diff out.
 - **Arguments:** usage errors, a missing terminal, `--help`, `-V` and
   `--version`, `-c` and `--compare` accepting the same attribute lists, help
   fitting 80 columns without wrapping as any name, and VISUAL or EDITOR
@@ -257,7 +257,8 @@ waits for it.
   single box without marks, and the status bar counts the files with their total
   size, the directories and the symlinks. The menu that Enter opens on a file
   names its row of the diff view View and selects it. View shows the file on its
-  own with its lines counted, and the file view's Help leaves out the keys for
+  own with its lines counted, and the file view's Help lists Enter for the
+  file's menu and leaves out the keys for
   comparing and the list of marks. In the tree, c and n do nothing, and Help
   doesn't list them. Extraction offers the entry's own name as the destination,
   and the session directory is named after the single side. A text file,
@@ -728,8 +729,19 @@ waits for it.
   stops reading and drops the menu and the queued keys, and Ctrl+c does too as
   it opens the quit prompt, where a queued x would have quit. Checksums run from
   the Actions submenu. Edit tests
-  cover the popup's selection and refreshing the tree's panels after editing in
-  the diff view. Compare tests cover toggling attributes and contents at once,
+  cover the popup's selection and refreshing the tree's panels after Edit in the
+  diff view's menu, which shows the file as edited too. A second edit there,
+  made while the first edit's recheck waits to be noticed, has the entry
+  compared again without going back to the tree. Enter opens the menu in the
+  diff view and the file view. The diff view's menu omits Diff, and the file
+  view's menu omits View. Both select Open on an archive and otherwise Edit. d
+  does nothing at the top level of these menus, and Esc closes them.
+  Open there goes back to the diff view from the comparison opened and from
+  reading it canceled. Going back from a commit shown from the Git submenu opens
+  that submenu again over the diff view. A checksum replaces the diff view's
+  panels until Esc. Extract asks which sides and where over the diff view, and
+  extracts them. Ctrl+c while its files are read drops the menu and the queued
+  keys. Compare tests cover toggling attributes and contents at once,
   leaving quick mode for good, each row's letter selecting and toggling it but
   not with Alt, * turning all off while any is on, and on when none is, keys not
   reaching the tree, closing with Esc, and scanning again for contents never
@@ -877,7 +889,9 @@ waits for it.
   separate context ranges, clipping at file boundaries, very large context
   values, in-line and escape highlighting, wrapping, scrolling sideways, change
   jumps, also from a block scrolled to by hand, and keeping the position when
-  the texts are reloaded. A side shown on its own takes a single box across the
+  the texts are reloaded. An action's result replaces the diff view's panels,
+  and on a terminal too short for them the status bar says so, unless a notice
+  is shown. A side shown on its own takes a single box across the
   width, without marks, and its names and lines are drawn plain. The tree's
   status bar counts entries by type and shows an empty tree as empty, and the
   file view's status bar counts the file's lines. The files' total size is

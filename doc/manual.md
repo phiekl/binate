@@ -499,7 +499,8 @@ shows that the lookup is in progress.
 
 Going back from a commit you chose reopens the picker with that side selected.
 Pressing **Esc** in the picker or going back from a shared commit returns to
-the Git submenu with the original action selected.
+the Git submenu, in the tree or the diff view it was opened from, with the
+original action selected.
 
 **Message** shows it as **git show --no-patch** does, in git's medium
 format: **commit** and its object name, **Merge:** and its parents abbreviated
@@ -1089,7 +1090,8 @@ it has more. In the menu that **Enter** opens, the row of the diff view is named
 and the status bar counts its lines. **Open** opens a directory or an archive in
 a single pane of its own. **Extract** offers the entry's own name in the session
 directory (see [Extracting](#extracting)). **Edit** edits a file without asking
-which side to edit.
+which side to edit. In the file view, **Enter** opens the same menu without
+**View**.
 
 The keys for comparing do nothing. In the tree, these are **c**, **\***, **n**
 and **N** outside a search, **Shift+Down** and **Shift+Up**, and **Tab** in the
@@ -1486,6 +1488,14 @@ it without opening the menu. **Ctrl+c** then asks to quit and **Ctrl+z**
 suspends, as usual. Other keys pressed meanwhile are kept, and the menu handles
 them once it opens. **Enter** then **d**, typed quickly, opens the diff view.
 
+In the diff view, **Enter** opens the same menu on the files shown, without
+**Diff**, as they are shown already. It selects **Open** on an archive, and
+otherwise **Edit** if a side can be edited. Its rows work there, over the diff
+view. **Edit** reads the files again afterwards, **Open** goes back to the diff
+view on **Esc**, and an action's result replaces the panels. The menu acts on
+the files shown even when the tree no longer shows their entry, as when an edit
+makes them identical.
+
 **j**, **k** and the other keys that move through Help move the selection. With
 no row selected, **j** or **Down** selects the first row and **k** or **Up** the
 last. On a terminal too short for the whole menu, the first row is shown even
@@ -1523,7 +1533,8 @@ selected, and its keys work as the menu's do. **Esc** goes back to the menu, its
 selection kept.
 
 An action's result replaces the preview, below a divider titled with the
-action's name, or, on a terminal too short for the preview, the panels. On one
+action's name, or, on a terminal too short for the preview, the panels. In the
+diff view, it replaces the panels. On one
 too short for either, the status bar says so, as
 **SHA-256 needs a taller terminal**. A checksum is shown in hexadecimal, broken
 into lines of the pane's width, and a side whose file is missing or not a
@@ -1544,7 +1555,8 @@ holds another control character, as a tab, gets no link (see [Showing text
 safely](#showing-text-safely)).
 
 The result stays until **Esc**, until the selection moves, or until the entry
-may have changed, as after an edit or a rescan. Each of these stops a checksum
+may have changed, as after an edit or a rescan. In the diff view, **Esc** closes
+it before going back to the tree. Each of these stops a checksum
 still being read.
 
 A finished checksum is kept, in memory, until **binate** exits, and shown at
@@ -1639,7 +1651,8 @@ own, in place of the tree (see [Menu](#menu)). A directory opens as itself. A
 regular file is read as an archive of any format **imaginate** tells by its
 start (see [Imaginate](#imaginate)). A side not opened keeps the whole tree it
 had, which is then compared with what was opened on the other side. **Esc** goes
-back to the tree it was opened from, with the same entry selected.
+back to the tree it was opened from, with the same entry selected, or to the
+diff view when opened from its menu.
 
 If both sides have a directory or a regular file, a popup titled **Select sides
 to open** asks which to open. **o** opens both, as does **Enter** on the first
@@ -1671,7 +1684,7 @@ file of an archive is read from where its contents are stored, and a file in a
 git revision as a stream, its start kept to tell its format, as a pipe's is. If
 reading fails, a box titled **Unable to read the left side** or **Unable to read
 the right side** says why, as for a file that is no archive of those formats,
-and closing it goes back to the tree.
+and closing it goes back to the tree or the diff view.
 
 File contents copied when an archive is opened are appended to that side's
 temporary file and stay there until **binate** exits. Disk partitions, FAT
@@ -1846,7 +1859,8 @@ minified file on one line, is highlighted whole instead, since comparing it
 would take too long.
 
 Below the text, panels describe the two files as in the tree view (see
-[Panels](#panels)), read again after an edit.
+[Panels](#panels)), read again after an edit. An action's result from the menu
+replaces them until **Esc** (see [Menu](#menu)).
 
 Text is shown escaped (see [Showing text safely](#showing-text-safely)), with
 tabs expanded to 4 columns. The status bar counts the lines changed, and on the
@@ -1875,14 +1889,16 @@ lines, the whole file is shown.
 
 - **f**: Show the full files, or only the changes with context.
 
-- **e**: Edit a side (see [Editing](#editing)).
+- **Enter**: Open the menu of the files shown, as in the tree but without
+  **Diff**, to edit them, open them as a comparison of their own, extract them,
+  or run an action on them (see [Menu](#menu)).
 
-- **Esc**: Go back to the tree.
+- **Esc**: Close an action's result, or else go back to the tree.
 
 ## Editing
 
-**Edit** in the tree's menu, **e** (see [Menu](#menu)), opens the selected entry
-in your editor, as **e** does for the pair shown in the diff view. The editor is
+Choose **Edit** (**e**) from the menu to edit one side of the selected entry or
+one of the files shown in the diff view (see [Menu](#menu)). The editor is
 **VISUAL**, or else **EDITOR** (see [Environment](#environment)).
 
 A box like Help, titled **Select side to edit**, lists the paths of the sides
@@ -1895,12 +1911,11 @@ without editing, and other keys are ignored meanwhile. A side can be edited only
 if it is an existing regular file. Directories, missing sides, symlinks,
 **/dev/null** and files in archives cannot be edited. If only one side can be
 edited, the box lists it and shows a dimmed explanation for the unavailable
-side. The unavailable side's key does nothing. The tree's menu leaves **Edit**
-out when neither side can be edited or no editor is set. In the diff view, **e**
-then shows a red box titled **Unable to edit** that says why. If the editor
-fails to start or exits with an error status, the box is titled **Failed to
-edit**. Any key closes it without acting on the screen behind. **Ctrl+c** closes
-it and asks to quit.
+side. The unavailable side's key does nothing. The menu leaves **Edit** out when
+neither side can be edited or no editor is set. If the editor fails to start or
+exits with an error status, a red box titled **Failed to edit** says why. Any
+key closes it without acting on the screen behind. **Ctrl+c** closes it and asks
+to quit.
 
 The editor is run by the unrestricted parent (see [Process
 structure](#process-structure)), attached to the terminal, and runs without
@@ -2033,11 +2048,11 @@ escapes unambiguous.
   dim, and rows and lines have no background. In the selected row and in reverse
   video, escapes are underlined instead.
 
-- **VISUAL**, **EDITOR**: The editor that **Edit** in the menu and **e** in the
-  diff view run, given the path to edit as its last argument: a relative path
-  starts with **./**, so that no file name can be taken for an option
-  (**-name**) or an editor command (**+name**). The parent reads it once, at
-  startup, and splits it on spaces, without shell quoting. The one used,
+- **VISUAL**, **EDITOR**: The editor that **Edit** in the menu runs, given the
+  path to edit as its last argument: a relative path starts with **./**, so that
+  no file name can be taken for an option (**-name**) or an editor command
+  (**+name**). The parent reads it once, at startup, and splits it on spaces,
+  without shell quoting. The one used,
   **VISUAL** unless it is empty or only spaces, may contain only ASCII letters,
   digits, spaces and **-\_./+=,:@%~**. If it contains anything else, **binate**
   exits with an error before it starts. The other one is not read. These are

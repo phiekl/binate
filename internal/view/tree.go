@@ -147,7 +147,7 @@ func (v *TreeView) Draw(s *term.Screen, m *tree.Model, st TreeStatus) {
 		if preview > 0 {
 			drawDividers(s, p, panelY, v.Styles)
 			if st.Action != nil {
-				v.drawAction(s, p, panelY+1, preview, st.Action)
+				drawAction(s, p, panelY+1, preview, st.Action, v.Styles)
 			} else if pv, ok := st.Preview(selNode); ok {
 				v.drawPreview(s, p, panelY+1, preview, pv)
 			} else {
@@ -159,7 +159,7 @@ func (v *TreeView) Draw(s *term.Screen, m *tree.Model, st TreeStatus) {
 		switch {
 		case panel > 0 && st.Action != nil && preview == 0:
 			drawDividers(s, p, panelY, v.Styles)
-			v.drawAction(s, p, panelY+1, panel, st.Action)
+			drawAction(s, p, panelY+1, panel, st.Action, v.Styles)
 		case panel > 0 && st.Stats != nil:
 			drawPanels(s, p, panelY, panel, st.Stats(selNode), v.Compare, v.Home, v.rowStyle(selNode), v.Styles)
 		}

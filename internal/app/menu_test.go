@@ -8,11 +8,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/extract"
+	"pxy.se/go/binate/internal/formats/archive"
 	tarformat "pxy.se/go/binate/internal/formats/tar"
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/term"
@@ -802,5 +806,314 @@ func TestMenuDetectStopped(t *testing.T) {
 	ts.Tick()
 	if ts.entry.detecting != nil || ts.entry.menu != nil || ts.message != "" || ts.model.SelectedNode().Path() != "f" {
 		t.Errorf("after Esc: detecting %v, menu %v, status %q", ts.entry.detecting, ts.entry.menu, ts.message)
+	}
+}
+
+// openDiff opens the diff view on the entry at path of ts, from Diff in
+// its menu, and returns it, failing unless it opens.
+func openDiff(t *testing.T, ts *TreeScreen, path string) *DiffScreen {
+	t.Helper()
+	selectPath(t, ts, path)
+	ts.Key(term.Key{Code: term.KeyEnter})
+	waitMenu(t, ts)
+	ts.Key(term.Rune('d'))
+	d, ok := ts.app.Main.(*DiffScreen)
+	if !ok {
+		t.Fatalf("Diff in the menu on %s shows %T", path, ts.app.Main)
+	}
+	return d
+}
+
+// diffMenu presses Enter in d and returns the menu once it opens, which
+// it does once the entry's files have been read. It fails if the menu
+// doesn't open.
+func diffMenu(t *testing.T, d *DiffScreen) *view.ActionPopup {
+	t.Helper()
+	d.Key(term.Key{Code: term.KeyEnter})
+	for deadline := time.Now().Add(5 * time.Second); d.entry.menu == nil; {
+		if time.Now().After(deadline) || d.entry.detecting == nil && d.entry.menu == nil {
+			t.Fatalf("Enter in the diff view opened no menu: status %q", d.view.Notice)
+		}
+		d.Tick()
+		time.Sleep(time.Millisecond)
+	}
+	return d.entry.menu.top
+}
+
+// TestDiffMenu checks that Enter in the diff view opens the menu of the
+// entry whose files it shows, as in the tree but without Diff. It selects
+// Open on an archive, and otherwise Edit, not Diff. d then does nothing,
+// and Esc closes the menu, back to the diff view. When a side is shown on
+// its own, View is left out too.
+func TestDiffMenu(t *testing.T) {
+	arc := testTar(t)
+	left := writeTestFiles(t, map[string]string{"arc": arc, "f": "1"})
+	right := writeTestFiles(t, map[string]string{"arc": arc + "x", "f": "2"})
+	a := testApp(100, 40)
+	a.HasEditor = true
+	testExtractDir(t, a)
+	a.IsArchive = func(f source.File, stop <-chan struct{}) (bool, error) {
+		return tarDetector(f, stop)
+	}
+	ts := openTree(t, a, fakeChanges{source.Disk(left)}, fakeChanges{source.Disk(right)})
+	for _, tc := range []struct {
+		path, rows string
+		want       rune
+	}{{"arc", "eoxga", 'o'}, {"f", "exga", 'e'}} {
+		d := openDiff(t, ts, tc.path)
+		p := diffMenu(t, d)
+		if got := menuKeys(p); got != tc.rows {
+			t.Errorf("%s: rows %q, want %q", tc.path, got, tc.rows)
+		}
+		if got := selectedKey(p); got != tc.want {
+			t.Errorf("%s: row %q selected, want %q", tc.path, got, tc.want)
+		}
+		d.Key(term.Rune('d'))
+		if d.entry.menu == nil || a.Main != Screen(d) {
+			t.Fatalf("%s: d in the menu: menu %v, %T", tc.path, d.entry.menu, a.Main)
+		}
+		d.Key(term.Key{Code: term.KeyEsc})
+		if d.entry.menu != nil || a.Main != Screen(d) {
+			t.Fatalf("%s: Esc in the menu: menu %v, %T", tc.path, d.entry.menu, a.Main)
+		}
+		d.Key(term.Key{Code: term.KeyEsc})
+		if a.Main != Screen(ts) {
+			t.Fatalf("%s: Esc in the diff view shows %T", tc.path, a.Main)
+		}
+	}
+
+	ts = NewTreeScreen(a, TreeConfig{Styles: colors.Default(), Left: source.Disk(left), Right: source.Nothing(os.DevNull), Single: true})
+	a.Main = ts
+	ts.scan.Wait()
+	selectPath(t, ts, "f")
+	ts.Key(term.Key{Code: term.KeyEnter})
+	waitMenu(t, ts)
+	ts.Key(term.Rune('v'))
+	d, ok := a.Main.(*DiffScreen)
+	if !ok {
+		t.Fatalf("v in the menu shows %T", a.Main)
+	}
+	if p := diffMenu(t, d); menuKeys(p) != "exa" || selectedKey(p) != 'e' {
+		t.Errorf("menu of a file shown on its own: rows %q, %q selected", menuKeys(p), selectedKey(p))
+	}
+}
+
+// TestDiffMenuOpen checks that Open, chosen in the menu of the diff view,
+// opens the archive shown as a comparison of its own, which Esc leaves for
+// the diff view, not the tree. Reading it, canceled, goes back to the diff
+// view too.
+func TestDiffMenuOpen(t *testing.T) {
+	left := writeTestFiles(t, map[string]string{"arc": testTar(t)})
+	right := t.TempDir()
+	inside := writeTestFiles(t, map[string]string{"x": "1"})
+	a := testApp(100, 40)
+	a.IsArchive = func(f source.File, stop <-chan struct{}) (bool, error) {
+		return tarDetector(f, stop)
+	}
+	var fail error
+	a.OpenArchive = func(i int, f source.File, name string, p *archive.Progress, stop <-chan struct{}) (source.Root, error) {
+		if fail != nil {
+			<-stop
+			return nil, fail
+		}
+		return source.Disk(inside), nil
+	}
+	ts := openTree(t, a, source.Disk(left), source.Disk(right))
+	d := openDiff(t, ts, "arc")
+	open := func() *ReadScreen {
+		t.Helper()
+		if got := selectedKey(diffMenu(t, d)); got != 'o' {
+			t.Fatalf("row %q selected, want o", got)
+		}
+		d.Key(term.Key{Code: term.KeyEnter})
+		r, ok := a.Main.(*ReadScreen)
+		if !ok {
+			t.Fatalf("Open in the diff view shows %T", a.Main)
+		}
+		return r
+	}
+
+	r := open()
+	<-r.done
+	r.Tick()
+	opened := mainTree(t, a)
+	if got := rootPaths(opened); got != [2]string{inside, right} {
+		t.Errorf("sides %q", got)
+	}
+	opened.Key(term.Key{Code: term.KeyEsc})
+	if a.Main != Screen(d) {
+		t.Errorf("Esc in the comparison opened shows %T, not the diff view", a.Main)
+	}
+
+	// Changed, it is read again. Canceled, it goes back to the diff view.
+	if err := os.WriteFile(filepath.Join(left, "arc"), []byte(testTar(t)+"x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fail = errors.New("canceled")
+	r = open()
+	a.key(term.Key{Code: term.KeyEsc})
+	<-r.done
+	r.Tick()
+	if a.Main != Screen(d) || a.errTitle != "" {
+		t.Errorf("canceled: %T, popup %q", a.Main, a.errTitle)
+	}
+}
+
+// TestDiffMenuGit checks that a commit action chosen in the Git submenu of
+// the diff view's menu shows the commit, and that going back from it
+// returns to the diff view with the Git submenu open again. Esc then goes
+// back to the menu, and closes it.
+func TestDiffMenuGit(t *testing.T) {
+	left := writeTestFiles(t, map[string]string{"f": "1"})
+	right := writeTestFiles(t, map[string]string{"f": "2"})
+	a := testApp(100, 40)
+	ts := openTree(t, a, fakeChanges{source.Disk(left)}, fakeChanges{source.Disk(right)})
+	d := openDiff(t, ts, "f")
+	// The commits are found in the background, which the status bar says
+	// until they are.
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		diffMenu(t, d)
+		d.Key(term.Rune('g'))
+		d.Key(term.Rune('m'))
+		if _, ok := a.Main.(*TextScreen); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no commit shown: %q", d.view.Notice)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if d.entry.menu != nil {
+		t.Error("the menu stayed open over the commit")
+	}
+	a.Main.Key(term.Key{Code: term.KeyEsc})
+	if a.Main != Screen(d) || d.entry.menu == nil || d.entry.menu.sub == nil || d.entry.menu.subKey != 'g' {
+		t.Fatalf("back from the commit: %T, menu %v", a.Main, d.entry.menu)
+	}
+	d.Key(term.Key{Code: term.KeyEsc})
+	if d.entry.menu == nil || d.entry.menu.sub != nil {
+		t.Errorf("Esc in the Git submenu: menu %v", d.entry.menu)
+	}
+	d.Key(term.Key{Code: term.KeyEsc})
+	if d.entry.menu != nil || a.Main != Screen(d) {
+		t.Errorf("Esc in the menu: menu %v, %T", d.entry.menu, a.Main)
+	}
+}
+
+// TestDiffMenuChecksum checks that a checksum chosen in the diff view's
+// menu is shown in place of the panels, below its title, and that Esc
+// closes it before going back to the tree.
+func TestDiffMenuChecksum(t *testing.T) {
+	left := writeTestFiles(t, map[string]string{"f": "left\n"})
+	right := writeTestFiles(t, map[string]string{"f": "right\n"})
+	a := testApp(100, 40)
+	ts := openTree(t, a, source.Disk(left), source.Disk(right))
+	d := openDiff(t, ts, "f")
+	scr := term.NewScreen(100, 40)
+	draw := func() string {
+		scr.Clear()
+		d.Draw(scr)
+		return scr.String()
+	}
+	if got := draw(); !strings.Contains(got, "│ path │") {
+		t.Fatalf("no panels:\n%s", got)
+	}
+	diffMenu(t, d)
+	d.Key(term.Rune('a'))
+	d.Key(term.Rune('2'))
+	for deadline := time.Now().Add(5 * time.Second); d.entry.action == nil || d.entry.actionRunning(); {
+		if time.Now().After(deadline) {
+			t.Fatal("the checksum did not finish")
+		}
+		d.Tick()
+		time.Sleep(time.Millisecond)
+	}
+	l, r := sha256.Sum256([]byte("left\n")), sha256.Sum256([]byte("right\n"))
+	got := draw()
+	for _, want := range []string{" SHA-256 ", hex.EncodeToString(l[:])[:16], hex.EncodeToString(r[:])[:16]} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in the diff view:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "│ path │") {
+		t.Errorf("the panels are drawn with the checksum:\n%s", got)
+	}
+	d.Key(term.Key{Code: term.KeyEsc})
+	if got := draw(); a.Main != Screen(d) || d.entry.action != nil || strings.Contains(got, " SHA-256 ") || !strings.Contains(got, "│ path │") {
+		t.Errorf("Esc: %T, action %v:\n%s", a.Main, d.entry.action, got)
+	}
+	d.Key(term.Key{Code: term.KeyEsc})
+	if a.Main != Screen(ts) {
+		t.Errorf("Esc again shows %T, not the tree", a.Main)
+	}
+}
+
+// TestDiffMenuExtract checks that Extract, chosen in the diff view's menu,
+// asks which sides to extract and where, over the diff view, extracts
+// them, and says what it wrote until a key closes the box.
+func TestDiffMenuExtract(t *testing.T) {
+	left := writeTestFiles(t, map[string]string{"f": "left\n"})
+	right := writeTestFiles(t, map[string]string{"f": "right\n"})
+	a := testApp(100, 40)
+	testExtractDir(t, a)
+	ts := openTree(t, a, source.Disk(left), source.Disk(right))
+	d := openDiff(t, ts, "f")
+	scr := term.NewScreen(100, 40)
+	draw := func() string {
+		scr.Clear()
+		d.Draw(scr)
+		return scr.String()
+	}
+	diffMenu(t, d)
+	d.Key(term.Rune('x'))
+	if d.entry.extractor == nil || !strings.Contains(draw(), "Select sides to extract") {
+		t.Fatalf("no popup choosing the sides:\n%s", draw())
+	}
+	d.Key(term.Rune('x'))
+	for _, side := range []string{"left", "right"} {
+		if got := draw(); !strings.Contains(got, "Extract the "+side+" side") || !strings.Contains(got, side+"/f") {
+			t.Fatalf("no box asking where to extract the %s side:\n%s", side, got)
+		}
+		d.Key(term.Key{Code: term.KeyEnter})
+	}
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(draw(), "Extracted"); {
+		if time.Now().After(deadline) {
+			t.Fatalf("not extracted:\n%s", draw())
+		}
+		d.Tick()
+		time.Sleep(time.Millisecond)
+	}
+	for _, side := range []string{"left", "right"} {
+		if got, err := os.ReadFile(a.Extract.Path(side + "/f")); err != nil || string(got) != side+"\n" {
+			t.Errorf("%s/f extracted as %q (%v)", side, got, err)
+		}
+	}
+	d.Key(term.Rune('q'))
+	if d.entry.extracting != nil || a.Main != Screen(d) {
+		t.Errorf("a key left the box open, or left the diff view: %T", a.Main)
+	}
+}
+
+// TestDiffMenuQuitWhileDetecting checks that Ctrl+c in the diff view,
+// while the entry's files are read for its menu, shows the quit prompt
+// and drops the menu and the keys queued before it, as in the tree.
+func TestDiffMenuQuitWhileDetecting(t *testing.T) {
+	left := writeTestFiles(t, map[string]string{"f": "1"})
+	right := writeTestFiles(t, map[string]string{"f": "2"})
+	a := testApp(100, 40)
+	ts := openTree(t, a, source.Disk(left), source.Disk(right))
+	d := openDiff(t, ts, "f")
+	release := make(chan struct{})
+	a.IsArchive = func(source.File, <-chan struct{}) (bool, error) {
+		<-release
+		return false, nil
+	}
+	a.key(term.Key{Code: term.KeyEnter})
+	a.key(term.Rune('x'))
+	a.key(term.Ctrl('c'))
+	close(release)
+	d.Tick()
+	if a.quit || !a.confirming || d.entry.detecting != nil || d.entry.menu != nil {
+		t.Errorf("after Enter, x and Ctrl+c: quit %v, prompt %v, detecting %v, menu %v", a.quit, a.confirming, d.entry.detecting, d.entry.menu)
 	}
 }

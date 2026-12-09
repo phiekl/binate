@@ -172,7 +172,7 @@ func TestSingleHelp(t *testing.T) {
 			t.Errorf("tree's help with %q:\n%s", unwanted, tree)
 		}
 	}
-	if !strings.Contains(diff, "edit the file in $VISUAL or $EDITOR") || !strings.Contains(diff, "return to the tree") {
+	if !strings.Contains(diff, "open the file's menu, to edit, open, extract and more") || !strings.Contains(diff, "return to the tree") {
 		t.Errorf("file view's help:\n%s", diff)
 	}
 	for _, unwanted := range []string{"next change", "full file", "Comparison marks"} {

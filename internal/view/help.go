@@ -151,7 +151,8 @@ var TextHelp = []HelpLine{
 	key("exit binate", "Ctrl+c"),
 }
 
-// DiffHelp returns the diff view's keys, with Esc going back to the tree.
+// DiffHelp returns the diff view's keys, with Esc closing an action's
+// result or going back to the tree.
 // When single is set, the file is shown on its own, and the keys for
 // comparing and the list of marks are left out.
 func DiffHelp(single bool) []HelpLine {
@@ -161,7 +162,7 @@ func DiffHelp(single bool) []HelpLine {
 	}
 	for i, l := range lines {
 		if l.Text == "exit binate" {
-			return append(lines[:i:i], append([]HelpLine{key("return to the tree", "Esc")}, lines[i:]...)...)
+			return append(lines[:i:i], append([]HelpLine{key(diffEsc, "Esc")}, lines[i:]...)...)
 		}
 	}
 	return lines
@@ -183,7 +184,7 @@ var diffHelp = []HelpLine{
 	key("previous change", "N", "Shift+Up"),
 	key("wrap long lines", "w"),
 	key("full file or changes with context", "f"),
-	key("edit a side in $VISUAL or $EDITOR", "e"),
+	key("open the entry's menu, to edit, open, extract and more", "Enter"),
 	key("exit binate", "Ctrl+c"),
 	{},
 	{Text: "Comparison marks"},
@@ -210,9 +211,12 @@ var (
 		"next change":                       "",
 		"previous change":                   "",
 		"full file or changes with context": "",
-		"edit a side in $VISUAL or $EDITOR": "edit the file in $VISUAL or $EDITOR",
+		"open the entry's menu, to edit, open, extract and more": "open the file's menu, to edit, open, extract and more",
 	}
 )
+
+// diffEsc is what Esc does in the diff view.
+const diffEsc = "close an action's result, or return to the tree"
 
 // singleHelp returns lines with the changes in texts applied, for a side
 // shown on its own. It also drops the list of comparison marks, which

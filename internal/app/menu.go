@@ -309,7 +309,7 @@ func (e *entryActions) openMenu(n *scan.Node, guesses sideGuesses) {
 
 // menuRows returns the rows of the menu on n that apply to it, in the
 // menu's order. Open is left out when guess says that none of n's regular
-// files is an archive.
+// files is an archive, and Diff when the host shows n's files already.
 func (e *entryActions) menuRows(n *scan.Node, guess archiveGuess) []view.ActionRow {
 	t := e.tree
 	diff := view.ActionRow{Key: menuDiff, Name: "Diff", What: "Compare files in the diff view"}
@@ -320,7 +320,7 @@ func (e *entryActions) menuRows(n *scan.Node, guess archiveGuess) []view.ActionR
 	}
 	// The rows that act on the entry come first, and the submenus last.
 	var rows []view.ActionRow
-	if opensInDiff(n) {
+	if opensInDiff(n) && e.at == "" {
 		rows = append(rows, diff)
 	}
 	if t.canEdit(n) {

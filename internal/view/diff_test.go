@@ -345,3 +345,39 @@ func TestDiffPanelsFollowCompare(t *testing.T) {
 		}
 	}
 }
+
+// TestDiffAction checks that an action's result is drawn in place of the
+// panels, below a divider titled with the action's name, with the mark
+// between the sides. On a terminal too short for the panels, it checks
+// that the status bar says so, unless a notice is shown.
+func TestDiffAction(t *testing.T) {
+	v := newDiff("one\n", "two\n")
+	v.Stats = [2]StatSide{{Path: "/l/f", Entries: -1}, {Path: "/r/f", Entries: -1}}
+	v.Action = &ActionResult{Title: "SHA-256", Sides: [2]ActionSide{{Value: "1234abcd"}, {Value: "5678ef90"}}}
+	scr := term.NewScreen(80, 30)
+	v.Draw(scr)
+	out := scr.String()
+	for _, want := range []string{" SHA-256 ", "1234abcd", "5678ef90"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "/l/f") {
+		t.Errorf("the panels are drawn with the result:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "1234abcd") && !strings.Contains(line, " | ") {
+			t.Errorf("different sums not marked |: %q", line)
+		}
+	}
+	scr = term.NewScreen(80, 8)
+	v.Draw(scr)
+	if status := lastLine(scr); !strings.Contains(status, "SHA-256 needs a taller terminal") {
+		t.Errorf("status %q", status)
+	}
+	v.Notice = "no more changes below"
+	v.Draw(scr)
+	if status := lastLine(scr); !strings.Contains(status, v.Notice) {
+		t.Errorf("status %q with a notice", status)
+	}
+}

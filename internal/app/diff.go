@@ -27,9 +27,6 @@ type Source struct {
 	// unless the side is missing. Its path is shown.
 	Root source.Root
 	Rel  string
-	// Within is where Root is in the side given, as a directory opened,
-	// for editing to name the file from there.
-	Within string
 	// Missing is set for the absent side of a one-sided file: empty.
 	Missing bool
 }
@@ -37,19 +34,6 @@ type Source struct {
 // Path returns the side's path, as shown.
 func (src Source) Path() string {
 	return src.Root.Path(src.Rel)
-}
-
-// editSide returns the side as e sees it: only a file read by path can
-// be edited.
-func (src Source) editSide() EditSide {
-	es := EditSide{Path: src.Path(), Rel: subPath(src.Within, src.Rel)}
-	switch {
-	case src.Missing:
-		es.Why = "missing"
-	default:
-		es.Why = editRestriction(src.Root)
-	}
-	return es
 }
 
 // Load reads and splits the side. A file is read by path every time, so
@@ -86,11 +70,10 @@ type DiffScreen struct {
 	back func()
 	// pendingG is set after g, which goes to the start if repeated.
 	pendingG bool
-	// edited is called after an edit, with the side edited, as to compare
-	// the entry again.
-	edited func(side int)
-	home   string
-	edit   *editor
+	// entry acts on the entry of the tree whose files are shown, if the
+	// diff view was opened from a tree: the menu that Enter opens on it,
+	// and what the menu starts.
+	entry *entryActions
 	// stats reads the files' metadata, again once statGen is raised, as
 	// each time they are loaded.
 	stats   statReader
@@ -110,9 +93,6 @@ type DiffConfig struct {
 	Left, Right Source
 	// Back returns to the screen the diff view was opened from.
 	Back func()
-	// Edited is called after an edit, with the side edited, as to compare
-	// the entry again.
-	Edited func(side int)
 	// Compare is the attributes whose differences the panels mark, the
 	// tree's; 0 means the default.
 	Compare scan.Attrs
@@ -140,8 +120,6 @@ func NewDiffScreen(a *App, cfg DiffConfig) *DiffScreen {
 		left:    cfg.Left,
 		right:   cfg.Right,
 		back:    cfg.Back,
-		edited:  cfg.Edited,
-		home:    cfg.Home,
 		stats:   statReader{app: a},
 		changes: changeReader{app: a},
 		single:  cfg.Single,
@@ -309,21 +287,55 @@ func (e *bothSidesError) Sentences() []string {
 	return []string{e.left.Sentence(), e.right.Sentence()}
 }
 
-// Tick has nothing to do: the sides are read at once.
-func (d *DiffScreen) Tick() time.Duration {
-	return -1
+// hostEntry has the diff view act on the entry at path of the tree t,
+// whose files it shows, for Enter to open the entry's menu.
+func (d *DiffScreen) hostEntry(t *TreeScreen, path string) {
+	d.entry = &entryActions{tree: t, host: d, message: &d.view.Notice, at: path, edited: d.reload}
 }
 
-// Draw draws the diff view, and Help or the Edit popup over it if open.
+// hosted returns what acts on the entry shown, or nil if the diff view
+// wasn't opened from a tree.
+func (d *DiffScreen) hosted() *entryActions {
+	return d.entry
+}
+
+// reload reads both sides again after an edit. Whether or not the editor
+// changed anything, the diff view shows what is on disk now.
+func (d *DiffScreen) reload() {
+	if err := d.Load(); err != nil {
+		d.ShowError(err)
+	}
+	d.view.Notice = ""
+}
+
+// Tick follows what the entry's menu started, as an extraction or a
+// checksum, and starts the tree's rechecks queued by an edit. The sides
+// themselves are read at once.
+func (d *DiffScreen) Tick() time.Duration {
+	if d.entry == nil {
+		return -1
+	}
+	d.entry.tree.recheckTick()
+	return d.entry.Tick()
+}
+
+// Draw draws the diff view, with an action's result in place of the
+// panels, and Help, the entry's menu or a popup it opened over it.
 func (d *DiffScreen) Draw(s *term.Screen) {
 	d.last = s
 	d.view.Stats = d.panelStats()
+	d.view.Action = nil
+	if e := d.entry; e != nil {
+		e.tree.scan.Lock()
+		d.view.Action = e.actionResult(e.entry())
+		e.tree.scan.Unlock()
+	}
 	d.view.Draw(s)
 	if d.help != nil {
 		d.help.Draw(s, d.styles)
 	}
-	if d.edit != nil {
-		d.edit.Draw(s, d.styles)
+	if d.entry != nil {
+		d.entry.Draw(s, d.styles)
 	}
 }
 
@@ -376,33 +388,13 @@ func (d *DiffScreen) changeKey() changeKey {
 	return ckey
 }
 
-// startEdit edits a side, then reads both sides again: whether or not the
-// editor changed anything, the diff view shows what is on disk now.
-func (d *DiffScreen) startEdit() {
-	sides := [2]EditSide{d.left.editSide(), d.right.editSide()}
-	ed, why := d.app.Edit(sides, d.home, d.single, func(side int) {
-		if err := d.Load(); err != nil {
-			d.ShowError(err)
-		}
-		d.view.Notice = ""
-		if d.edited != nil {
-			d.edited(side)
-		}
-	})
-	d.edit = ed
-	if why != nil {
-		d.app.ShowError(unableToEdit, why...)
-	}
-}
-
 // Key handles a key.
 func (d *DiffScreen) Key(k term.Key) bool {
 	v := d.view
 	v.Notice = ""
-	if d.edit != nil {
-		if !d.edit.Key(k) {
-			d.edit = nil
-		}
+	if d.entry != nil && d.entry.Key(k) {
+		// The menu or a popup it opened took the key. Neither is open
+		// while Help is.
 		return true
 	}
 	if d.help != nil {
@@ -453,8 +445,13 @@ func (d *DiffScreen) Key(k term.Key) bool {
 		}
 	case k == term.Rune('?'):
 		d.help = view.NewHelp(view.DiffHelp(d.single))
-	case k == term.Rune('e'):
-		d.startEdit()
+	case k.Code == term.KeyEnter && d.entry != nil:
+		d.entry.tree.scan.Lock()
+		d.entry.startMenu()
+		d.entry.tree.scan.Unlock()
+	case k.Code == term.KeyEsc && d.entry != nil && d.entry.action != nil:
+		// Esc closes an action's result before going back.
+		d.entry.stopAction()
 	case k.Code == term.KeyEsc:
 		d.back()
 	default:

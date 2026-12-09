@@ -254,8 +254,10 @@ func (a *App) key(k term.Key) {
 		// entry's menu waits to open. The menu and the queue are dropped,
 		// as the queued keys would otherwise reach the quit prompt or be
 		// taken for something else after the suspend.
-		if t, ok := a.Main.(*TreeScreen); ok && t.entry.detecting != nil {
-			t.entry.stopDetecting()
+		if h, ok := a.Main.(entryHost); ok {
+			if e := h.hosted(); e != nil && e.detecting != nil {
+				e.stopDetecting()
+			}
 		}
 	}
 	switch {

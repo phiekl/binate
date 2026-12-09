@@ -208,6 +208,11 @@ func (t *TreeScreen) start() {
 	})
 }
 
+// hosted returns what acts on the selected entry.
+func (t *TreeScreen) hosted() *entryActions {
+	return &t.entry
+}
+
 // Scan returns the running or finished scan.
 func (t *TreeScreen) Scan() *scan.Scan {
 	return t.scan
@@ -249,15 +254,7 @@ func (t *TreeScreen) Rescan() {
 // while another ran.
 func (t *TreeScreen) Tick() time.Duration {
 	entryWait := t.entry.Tick()
-	if t.recheckDone != nil {
-		select {
-		case <-t.recheckDone:
-			t.recheckDone = nil
-			t.statGen++
-			t.startRechecks()
-		default:
-		}
-	}
+	t.recheckTick()
 	if t.scan.Done() {
 		return entryWait
 	}
@@ -404,6 +401,22 @@ func resolved(path string) (string, error) {
 		return "", err
 	}
 	return filepath.EvalSymlinks(path)
+}
+
+// recheckTick starts the rechecks queued while another ran, once that one
+// is done. A screen shown in the tree's place, as the diff view, calls it
+// too, for an edit made there to be compared without going back.
+func (t *TreeScreen) recheckTick() {
+	if t.recheckDone == nil {
+		return
+	}
+	select {
+	case <-t.recheckDone:
+		t.recheckDone = nil
+		t.statGen++
+		t.startRechecks()
+	default:
+	}
 }
 
 // startRechecks starts comparing the queued paths again, unless a recheck
@@ -808,26 +821,21 @@ func (t *TreeScreen) sideKey(n *scan.Node, right bool) sideKey {
 func (t *TreeScreen) openFile(n *scan.Node) {
 	path := n.Path()
 	side := func(right bool) Source {
-		sk := t.sideKey(n, right)
-		within := t.within[0]
-		if right {
-			within = t.within[1]
-		}
 		return Source{
-			Root: sk.root, Rel: path, Within: within,
+			Root: t.sideKey(n, right).root, Rel: path,
 			Missing: n.Side(right).Kind == scan.Missing,
 		}
 	}
 	d := NewDiffScreen(t.app, DiffConfig{
 		Styles: t.styles, Home: t.home, Context: t.context,
 		Left: side(false), Right: side(true),
-		Back: func() { t.app.Main = t },
-		// Edited in the diff view, the entry's panels are read again too, as
-		// after editing in the tree.
-		Edited:  func(side int) { t.entryEdited(side, path) },
+		Back:    func() { t.app.Main = t },
 		Compare: t.opts.Compare,
 		Single:  t.single,
 	})
+	// The menu that Enter opens there acts on this entry. An edit made from
+	// it compares the entry again, as an edit made in the tree does.
+	d.hostEntry(t, path)
 	if err := d.Load(); err != nil {
 		t.app.ShowError(unableToOpen, errorTexts(err)...)
 		return
