@@ -91,7 +91,7 @@ func TestTreePreview(t *testing.T) {
 		pair("39 39", "39 39"),
 		marked("40 40", '|', "40 x40"),
 		pair("41 41", "41 41"),
-		pair("··· Enter shows all ···", "··· Enter shows all ···"),
+		pair("··· Enter d shows all ···", "··· Enter d shows all ···"),
 	}
 	got := previewSection(scr)
 	trim := func(lines []string) []string {
@@ -181,7 +181,7 @@ func TestMoreChanges(t *testing.T) {
 	for _, tt := range []struct {
 		w    int
 		want string
-	}{{40, "··· more changes, Enter shows all ···"}, {36, "··· Enter shows all ···"}, {10, "···"}} {
+	}{{40, "··· more changes, Enter d shows all ···"}, {36, "··· Enter d shows all ···"}, {10, "···"}} {
 		if got := moreChanges(tt.w, false); got != tt.want {
 			t.Errorf("moreChanges(%d) = %q, want %q", tt.w, got, tt.want)
 		}

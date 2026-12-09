@@ -199,16 +199,15 @@ func TestCommitRows(t *testing.T) {
 	if !hasCommits(source.Disk("/d"), root) || hasCommits(source.Disk("/d"), nil) {
 		t.Error("hasCommits wrong")
 	}
-	rows := commitRows(changeKey{sides: [2]sideKey{{root, "f"}, {}}}, false)
-	if len(rows) != 3 || rows[0].Key != 'm' || rows[1].Key != 'd' || rows[2].Key != 's' || rows[0].Why != "" {
+	rows := commitRows()
+	if len(rows) != 3 || rows[0].Key != 'd' || rows[1].Key != 'm' || rows[2].Key != 's' {
 		t.Errorf("rows %+v", rows)
 	}
-	if rows := commitRows(changeKey{}, false); rows[0].Why == "" || rows[1].Why == "" || rows[2].Why == "" {
-		t.Errorf("rows without a commit not dimmed: %+v", rows)
-	}
-	if rows := commitRows(changeKey{}, true); rows[0].Why != "Commit message needs an entry in a git commit" {
-		t.Errorf("of a side shown alone, %q", rows[0].Why)
-	}
+}
+
+// messageAction returns the commit action showing the commit's message.
+func messageAction() commitAction {
+	return commitActions[slices.IndexFunc(commitActions, func(a commitAction) bool { return a.key == 'm' })]
 }
 
 func TestCommitBackToActions(t *testing.T) {
@@ -227,7 +226,7 @@ func TestCommitBackToActions(t *testing.T) {
 	changes.app = a
 	key := changeKey{sides: [2]sideKey{{root, "l"}, {root, "r"}}}
 	for deadline := time.Now().Add(5 * time.Second); ; {
-		p, wait := cv.start(commitActions[0], key, &changes)
+		p, wait := cv.start(messageAction(), key, &changes)
 		if wait == "" {
 			if p != nil {
 				t.Fatal("a popup for the same commit")
@@ -245,7 +244,7 @@ func TestCommitBackToActions(t *testing.T) {
 	}
 	ts.Key(term.Key{Code: term.KeyEsc})
 	if a.Main != main || reopened != 1 {
-		t.Errorf("back to %T, Actions opened %d times", a.Main, reopened)
+		t.Errorf("back to %T, the Git submenu opened %d times", a.Main, reopened)
 	}
 }
 
@@ -322,7 +321,7 @@ func TestCommitHeader(t *testing.T) {
 	var picker *commitPicker
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		var wait string
-		if picker, wait = cv.start(commitActions[0], key, &changes); wait == "" {
+		if picker, wait = cv.start(messageAction(), key, &changes); wait == "" {
 			break
 		}
 		if time.Now().After(deadline) {

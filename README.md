@@ -42,8 +42,8 @@ before you open the diff view.
 
 ### File diffing
 
-`Enter` opens two text files side by side, with word-level highlights inside
-changed lines.
+`Enter` opens a menu on the selected entry, where `d` opens two text files side
+by side, with word-level highlights inside changed lines.
 
 <img src="doc/screenshots/diff.png"
      alt="Side-by-side diff of sshd_config with changed words and added or
@@ -79,12 +79,12 @@ Give `:` for the index, which holds what is staged. `agitate --cached` compares
 `HEAD` with the index, as `git diff --cached` does, and `agitate :` compares the
 index with the work tree, as `git diff` does.
 
-The panels on both sides show the commit that last changed each entry. From the
-action menu, `a`, you can show that commit's message or a summary of the files
-it changed, or open the trees from before and after it side by side to see
-exactly what it changed. There, the panels again show each entry's last commit.
-Repeating this follows a file back through its history, one change at a time.
-`Esc` goes back a step.
+The panels on both sides show the commit that last changed each entry. Press
+`Enter`, then `g`, to open the **Git** submenu. You can show the commit message
+or a summary of the files it changed, or compare the trees before and after the
+commit side by side. The panels in those trees again show each entry's last
+commit. Repeating this follows a file back through its history, one change at
+a time. `Esc` goes back a step.
 
 <img src="doc/screenshots/git.gif"
      alt="binate compares Linux revisions, then shows a file's last commit
@@ -96,19 +96,19 @@ Repeating this follows a file back through its history, one change at a time.
 Use `tar:archive` or `zip:archive` on either side to compare an archive with a
 directory, a git revision or another archive. Tar archives can be uncompressed
 or compressed with gzip, bzip2, xz, lzma, zstd or lz4. Use `cpio:initrd` to
-compare an initrd as Linux unpacks it at boot. binate supports uncompressed
-cpio archives and the compression formats Linux supports for initrds. Use
-`cpio:initrd@1` to show only the second archive. Use `uki:image.efi` to
-compare a unified kernel image by its stub and sections, with initrds left
-packed for `o` to open. Use `erofs:system.img` to compare an EROFS image as
-Linux mounts it, compressed or not. Use `disk:disk.img` to compare the
+compare an initrd as Linux unpacks it at boot. binate supports uncompressed cpio
+archives and the compression formats Linux supports for initrds. Use
+`cpio:initrd@1` to show only the second archive. Use `uki:image.efi` to compare
+a unified kernel image by its stub and sections, with initrds left packed for
+**Open** in the menu to open. Use `erofs:system.img` to compare an EROFS image
+as Linux mounts it, compressed or not. Use `disk:disk.img` to compare the
 partitions of a disk image with a GPT or MBR. The tree shows each partition's
-type. Press `o` on a partition to open the archive, EROFS image, FAT file
-system or ISO 9660 image it contains. Use `fat:esp.img` to compare a FAT12,
-FAT16 or FAT32 image, such as a copy of an ESP (EFI system partition). Use
-`iso:install.iso` to compare a CD or DVD image with its Rock Ridge or Joliet
-names. Use a pipe or process substitution to compare a tree from another host
-or a container without first saving the archive to a file.
+type. Choose **Open** in a partition's menu to open the archive, EROFS image,
+FAT file system or ISO 9660 image it contains. Use `fat:esp.img` to compare a
+FAT12, FAT16 or FAT32 image, such as a copy of an ESP (EFI system partition).
+Use `iso:install.iso` to compare a CD or DVD image with its Rock Ridge or Joliet
+names. Use a pipe or process substitution to compare a tree from another host or
+a container without first saving the archive to a file.
 
 binate uses the metadata recorded in each archive. For formats such as tar
 and zip, it stores file contents in an unnamed temporary file in `TMPDIR`
@@ -124,10 +124,10 @@ comparing two.
 Append `:path` to an archive argument to compare a directory inside it, as in
 `tar:app-1.0.tar.gz:app-1.0`. The path can also name a nested archive.
 
-Press `o` on a directory or an archive to open it as a comparison of its own,
-on either side or both, and `Esc` to go back. An archive inside an archive opens
-the same way, and a release tarball's versioned top directory can be compared
-with the other release's directly.
+Choose **Open** in the menu (`o`) on a directory or an archive to open it as a
+comparison of its own, on either side or both, and press `Esc` to go back. An
+archive inside an archive opens the same way, and a release tarball's versioned
+top directory can be compared with the other release's directly.
 
 <img src="doc/screenshots/archives.gif"
      alt="binate opens the EFI System Partition in two GPT disk images,
@@ -135,24 +135,24 @@ with the other release's directly.
           change to initrd-release"
      width="800">
 
-Press `x` in the tree or choose **Extract** from the Actions popup (`a`) to copy
-entries from an archive, a git revision or a directory. By default, each
-session writes its output to a new private directory in `TMPDIR`. If you
-extract anything, binate prints the directory's path on exit.
+Choose **Extract** in the menu (`x`) to copy entries from an archive, a git
+revision or a directory. By default, each session writes its output to a new
+private directory in `TMPDIR`. If you extract anything, binate prints the
+directory's path on exit.
 Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to extract into a directory of
 your own instead, where each session gets a subdirectory under a directory
 named for the two sides.
 
 ### Read-only, escaped output and Landlock sandbox
 
-binate never changes files itself, except to extract entries into the
-session's directory. Press `e` to open a file in your editor. Control
-characters, bidi overrides and invisible characters in names and contents are
-shown escaped, never sent to the terminal. Landlock prevents the process that
-reads files from writing files elsewhere or running programs, and restricts
-network access. With `-g`, it also prevents reads outside the repository. A
-seccomp filter keeps that process from typing into the terminal as if from the
-keyboard, which Landlock doesn't cover.
+binate never changes files itself, except to extract entries into the session's
+directory. Choose **Edit** in the menu (`e`) to open a file in your editor.
+Control characters, bidi overrides and invisible characters in names and
+contents are shown escaped, never sent to the terminal. Landlock prevents the
+process that reads files from writing files elsewhere or running programs, and
+restricts network access. With `-g`, it also prevents reads outside the
+repository. A seccomp filter keeps that process from typing into the terminal as
+if from the keyboard, which Landlock doesn't cover.
 
 ### Editor and terminal integration
 

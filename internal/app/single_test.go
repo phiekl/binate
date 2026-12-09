@@ -12,7 +12,6 @@ import (
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/diff"
 	"pxy.se/go/binate/internal/files"
-	"pxy.se/go/binate/internal/scan"
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/term"
 )
@@ -46,16 +45,6 @@ func TestSingleTreeKeys(t *testing.T) {
 // messages about what can't be done talk about the entry, not about the
 // left side.
 func TestSingleRefusals(t *testing.T) {
-	one := func(k scan.Kind) *scan.Node { return &scan.Node{L: scan.Side{Kind: k}} }
-	if got, want := whyNotOpened(one(scan.Symlink), true), []string{"Only regular files can be opened (this is a symlink)."}; !slices.Equal(got, want) {
-		t.Errorf("whyNotOpened %q, want %q", got, want)
-	}
-	if got := whyNotOpened(one(scan.File), true); got != nil {
-		t.Errorf("whyNotOpened of a file %q", got)
-	}
-	if got, want := whyNotOpenable(one(scan.FIFO), true), []string{"Only directories and archives can be opened (this is a FIFO)."}; !slices.Equal(got, want) {
-		t.Errorf("whyNotOpenable %q, want %q", got, want)
-	}
 	for _, tt := range []struct {
 		err  error
 		want string

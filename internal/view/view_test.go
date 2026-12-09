@@ -759,7 +759,7 @@ func TestHelpKeys(t *testing.T) {
 			t.Errorf("help lists %q", gone)
 		}
 	}
-	for _, want := range []string{"Ctrl+f PgDn", "Ctrl+b PgUp", "gg Home", "G End", "n Shift+Down", "N Shift+Up", "/ search", "N previous match", "Esc close an action's result, end the search", "a run an action"} {
+	for _, want := range []string{"Ctrl+f PgDn", "Ctrl+b PgUp", "gg Home", "G End", "n Shift+Down", "N Shift+Up", "/ search", "N previous match", "Esc close an action's result, end the search", "Enter open the entry's menu"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("help lacks %q", want)
 		}

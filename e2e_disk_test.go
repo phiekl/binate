@@ -87,7 +87,7 @@ func TestDiskImagesOpened(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 identical] [1 contents]")
 	pt.Write("/d.img\r")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("Select sides")
 	pt.Write("o")
 	screen("[1 identical] [1 right] [1 contents]")
@@ -113,7 +113,7 @@ func TestDiskImagesReopened(t *testing.T) {
 	pt, offset := startInTerminal(t, "disk:"+left, "disk:"+right)
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 contents]")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("Select sides")
 	pt.Write("o")
 	screen("left.img:p1:f")
@@ -127,7 +127,7 @@ func TestDiskImagesReopened(t *testing.T) {
 	if err := os.WriteFile(left, disktest.MBR(tarred("new\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("Select sides")
 	pt.Write("o")
 	screen("[1 identical]")

@@ -24,6 +24,15 @@ import (
 // root it returns is kept for the rest of the session (see App.archives).
 type ArchiveOpener func(i int, f source.File, name string, p *archive.Progress, stop <-chan struct{}) (source.Root, error)
 
+// ArchiveDetector reports whether the regular file f is an archive of any
+// format. It looks at the first bytes of the file, as opening it does. It
+// returns false without an error when f is no archive, and false with an
+// error when it can't tell, as when f can't be read or a compressed stream
+// needs a dictionary over the limit, where opening f fails with an error
+// that says more. When stop is closed, it gives up and returns false with
+// an error too.
+type ArchiveDetector func(f source.File, stop <-chan struct{}) (bool, error)
+
 // archiveKey is an archive opened, as App.archives keeps it: its path as
 // shown, and its file's size, modification time and content ID, where
 // known, which tell whether the file changed since it was read, and the
@@ -74,53 +83,40 @@ func (a *App) keepArchive(key archiveKey, root source.Root) {
 // the selected entry.
 const unableToOpenSides = "Unable to open"
 
-// startOpen opens the selected entry n's sides that are directories or
-// files, each read as an archive, as the sides of a comparison of their
-// own, asking which if both are. The scan's lock must be held.
-func (e *entryActions) startOpen() {
+// startOpen opens the sides of n, the selected entry, that are directories
+// or files, each read as an archive, as the sides of a comparison of their
+// own, asking which if both are. The guesses say which of n's files the
+// menu found to be archives. When one side's file is known not to be one,
+// or couldn't be read or told, the popup selects the other side rather
+// than both, as opening the file would fail. The scan's lock must be held.
+func (e *entryActions) startOpen(n *scan.Node, guesses sideGuesses) {
 	t := e.tree
-	n := e.entry()
-	if n == nil {
-		return
+	switch can := openSides(n); {
+	case can[0] && can[1]:
+		path := n.Path()
+		e.opener = view.NewOpenPopup(t.home, t.roots[0].Path(path), t.roots[1].Path(path))
+		e.openerPath = path
+		fails := func(g archiveGuess) bool { return g == archiveNone || g == archiveFailed }
+		for i := range 2 {
+			if fails(guesses[i]) && !fails(guesses[1-i]) {
+				e.opener.Select(1 - i)
+			}
+		}
+	case can[0] || can[1]:
+		e.open(n, can)
 	}
+}
+
+// openSides reports which of n's sides open as the sides of a comparison
+// of their own: directories, and regular files, which are read as
+// archives.
+func openSides(n *scan.Node) [2]bool {
 	var can [2]bool
 	for i := range 2 {
 		k := n.Side(i == 1).Kind
 		can[i] = k == scan.Dir || k == scan.File
 	}
-	switch {
-	case can[0] && can[1]:
-		path := n.Path()
-		e.opener = view.NewOpenPopup(t.home, t.roots[0].Path(path), t.roots[1].Path(path))
-	case can[0] || can[1]:
-		e.open(n, can)
-	default:
-		t.app.ShowError(unableToOpenSides, whyNotOpenable(n, t.single)...)
-	}
-}
-
-// whyNotOpenable says why neither side of n opens, for the error popup:
-// only a directory or a regular file, read as an archive, does. When
-// single is set, only the left side is shown, and the reason talks about
-// the entry rather than the sides.
-func whyNotOpenable(n *scan.Node, single bool) []string {
-	l, r := n.L.Kind, n.R.Kind
-	const only = "Only directories and archives can be opened"
-	switch {
-	case single:
-		return []string{fmt.Sprintf("%s (this is %s).", only, kindName(l))}
-	case l == r:
-		return []string{fmt.Sprintf("%s (both sides are %s).", only, kindPlural(l))}
-	case l == scan.Missing:
-		return []string{fmt.Sprintf("%s (the right side is %s).", only, kindName(r))}
-	case r == scan.Missing:
-		return []string{fmt.Sprintf("%s (the left side is %s).", only, kindName(l))}
-	}
-	return []string{
-		only + ":",
-		fmt.Sprintf("The left side is %s.", kindName(l)),
-		fmt.Sprintf("The right side is %s.", kindName(r)),
-	}
+	return can
 }
 
 // openerKey handles a key while the Open popup is open, as
@@ -132,8 +128,9 @@ func (e *entryActions) openerKey(k term.Key) bool {
 	if which == noSide {
 		return open
 	}
-	if n := e.entry(); n != nil {
-		e.open(n, [2]bool{which != 1, which != 0})
+	want := [2]bool{which != 1, which != 0}
+	if n := e.chosenEntry(e.openerPath, want, openSides); n != nil {
+		e.open(n, want)
 	}
 	return false
 }

@@ -19,8 +19,8 @@ import (
 	"pxy.se/go/binate/internal/view"
 )
 
-// extractRow is the Actions popup's row of extracting, after the actions.
-var extractRow = view.ActionRow{Key: 'x', Name: "Extract", What: "copy it into the extract directory"}
+// extractRow is the row of extracting in the menu of the selected entry.
+var extractRow = view.ActionRow{Key: 'x', Name: "Extract", What: "Copy data to external directory"}
 
 // unableToExtract is the title of the error popup of extracting.
 const unableToExtract = "Unable to extract"
@@ -31,23 +31,13 @@ func extractable(k scan.Kind) bool {
 	return k == scan.Dir || k == scan.File || k == scan.Symlink
 }
 
-// whyNotExtract says why the selected entry n can't be extracted, or
-// returns "" if it can.
-func (t *TreeScreen) whyNotExtract(n *scan.Node) string {
-	switch {
-	case t.app == nil || t.app.Extract == nil:
-		if t.app != nil && t.app.ExtractOff != "" {
-			return t.app.ExtractOff
-		}
-		return "extracting is off"
-	case n == nil:
-		return "nothing is selected"
-	case !extractable(n.L.Kind) && !extractable(n.R.Kind):
-		return "only directories, files and symlinks are extracted"
-	case t.extractSides(n) == [2]bool{}:
-		return "nothing is extracted from the session's extract directory"
+// canExtract reports whether a side of the selected entry n can be
+// extracted. None can while extracting is off.
+func (t *TreeScreen) canExtract(n *scan.Node) bool {
+	if t.app == nil || t.app.Extract == nil || n == nil {
+		return false
 	}
-	return ""
+	return t.extractSides(n) != [2]bool{}
 }
 
 // extractSides reports which of n's sides can be extracted: those of a
@@ -91,14 +81,14 @@ type extraction struct {
 // which if both can. The scan's lock must be held.
 func (e *entryActions) startExtract(n *scan.Node) {
 	t := e.tree
-	if why := t.whyNotExtract(n); why != "" {
-		*e.message = why
+	if !t.canExtract(n) {
 		return
 	}
 	can := t.extractSides(n)
 	if can[0] && can[1] {
 		p := n.Path()
 		e.extractor = view.NewExtractPopup(t.home, t.roots[0].Path(p), t.roots[1].Path(p))
+		e.extractorPath = p
 		return
 	}
 	e.askExtract(n, can)
@@ -113,8 +103,9 @@ func (e *entryActions) extractorKey(k term.Key) bool {
 	if which == noSide {
 		return open
 	}
-	if n := e.entry(); n != nil {
-		e.askExtract(n, [2]bool{which != 1, which != 0})
+	want := [2]bool{which != 1, which != 0}
+	if n := e.chosenEntry(e.extractorPath, want, e.tree.extractSides); n != nil {
+		e.askExtract(n, want)
 	}
 	return false
 }

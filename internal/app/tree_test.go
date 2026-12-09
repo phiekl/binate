@@ -22,6 +22,29 @@ import (
 	"pxy.se/go/binate/internal/view"
 )
 
+// TestOpensInDiff checks which pairs open in the diff view, and so get
+// Diff in the menu. A pair of files and a file opposite a missing side do.
+// An entry missing on both sides, as one shown only for its git status,
+// doesn't, and neither do directories or symlinks.
+func TestOpensInDiff(t *testing.T) {
+	for _, tc := range []struct {
+		l, r scan.Kind
+		want bool
+	}{
+		{scan.File, scan.File, true},
+		{scan.File, scan.Missing, true},
+		{scan.Missing, scan.File, true},
+		{scan.Missing, scan.Missing, false},
+		{scan.Dir, scan.Missing, false},
+		{scan.File, scan.Symlink, false},
+	} {
+		n := &scan.Node{L: scan.Side{Kind: tc.l}, R: scan.Side{Kind: tc.r}}
+		if got := opensInDiff(n); got != tc.want {
+			t.Errorf("%v opposite %v: opens %v, want %v", tc.l, tc.r, got, tc.want)
+		}
+	}
+}
+
 func TestTreeExpandsWhenScanFinishes(t *testing.T) {
 	left, right := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(left, "a/b"), 0o755); err != nil {
@@ -318,9 +341,10 @@ func TestFilterEditing(t *testing.T) {
 	}
 }
 
-// Enter on a directory found by the filter shows it in the tree as it was,
-// without collapsing it, though every directory is expanded after the scan.
-func TestEnterRevealsFilteredDirectory(t *testing.T) {
+// Right or l on an entry found by the filter shows it in the tree as it
+// was, without collapsing it, though every directory is expanded after the
+// scan, as expanding does nothing while a filter is applied.
+func TestRightRevealsFilterResult(t *testing.T) {
 	left, right := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(left, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -336,15 +360,27 @@ func TestEnterRevealsFilteredDirectory(t *testing.T) {
 		roots: [2]source.Root{source.Disk(left), source.Disk(right)},
 	}
 	ts.Draw(term.NewScreen(80, 30))
-	for _, k := range []term.Key{term.Rune('F'), term.Rune('s'), term.Rune('u'), term.Rune('b'),
-		{Code: term.KeyEnter}, {Code: term.KeyEnter}} {
-		ts.Key(k)
-	}
-	s.Lock()
-	defer s.Unlock()
-	sub := s.Root.Find("sub")
-	if ts.model.Filtered || !ts.model.Expanded(sub) || ts.model.SelectedNode() != sub {
-		t.Errorf("filtered %v, expanded %v, selected %v; want the tree with sub expanded and selected",
-			ts.model.Filtered, ts.model.Expanded(sub), ts.model.SelectedNode().Path())
+	for _, tc := range []struct {
+		query, path string
+		key         term.Key
+	}{
+		{"sub", "sub", term.Key{Code: term.KeyRight}},
+		{"x.txt", "sub/x.txt", term.Rune('l')},
+	} {
+		// The bar opens with the previous query, which Ctrl+u clears.
+		ts.Key(term.Rune('F'))
+		ts.Key(term.Ctrl('u'))
+		for _, r := range tc.query {
+			ts.Key(term.Rune(r))
+		}
+		ts.Key(term.Key{Code: term.KeyEnter})
+		ts.Key(tc.key)
+		s.Lock()
+		n, sub := s.Root.Find(tc.path), s.Root.Find("sub")
+		if ts.model.Filtered || !ts.model.Expanded(sub) || ts.model.SelectedNode() != n {
+			t.Errorf("%v on %s: filtered %v, expanded %v, selected %v, want the tree with sub expanded and %s selected",
+				tc.key, tc.query, ts.model.Filtered, ts.model.Expanded(sub), ts.model.SelectedNode().Path(), tc.path)
+		}
+		s.Unlock()
 	}
 }

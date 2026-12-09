@@ -18,8 +18,8 @@ import (
 // TestOpenNested checks archives opened in the tree, one inside another:
 // a gzipped tar archive in a zip archive, read as a stream, and a zip
 // archive in it, read from where it is stored, each compared with the
-// directory on the other side, and going back from each, and a file
-// opened that is no archive.
+// directory on the other side, and going back from each. It also checks
+// that the menu on a file that is no archive leaves Open out.
 func TestOpenNested(t *testing.T) {
 	deep := writeFiles(t, map[string]string{"same": "x\n", "changed": "one\n"})
 	other := writeFiles(t, map[string]string{"same": "x\n", "changed": "two\n", "extra": "e\n"})
@@ -33,18 +33,16 @@ func TestOpenNested(t *testing.T) {
 	pt, offset := startInTerminal(t, "zip:"+archive, other)
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[2 left] [3 right]")
-	// A file that is no archive says so, then the tree is back.
+	// The menu on a file that is no archive leaves Open out.
 	pt.Write("/readme\r")
-	pt.Write("o")
-	screen("archive by its start.")
-	pt.Write("x")
+	menuWithout(t, pt, offset, "Open")
 	screen("[2 left] [3 right]")
 	pt.Write("/inner\r")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("[3 left] [3 right]")
 	screen("zip:inner.tar.gz")
 	pt.Write("/deep\r")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("[1 identical] [1 right] [1 contents]")
 	screen("inner.tar.gz:deep.zip")
 	// Back, then the search ended, then back again.
@@ -95,7 +93,7 @@ func TestOpenGit(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 identical] [1 contents]")
 	pt.Write("*/a.tar\r")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("Select sides to open")
 	pt.Write("o")
 	screen("HEAD~:a.tar")
@@ -104,7 +102,7 @@ func TestOpenGit(t *testing.T) {
 	pressEsc(pt)
 	screen("[2 items total] [1 identical] [1 contents]")
 	pt.Write("/dir\r")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("Select sides to open")
 	pt.Write("h")
 	screen("HEAD~:dir")
@@ -178,5 +176,36 @@ func TestArchiveWithinErrors(t *testing.T) {
 		if code != 2 || at < 0 || !strings.Contains(out[at:], end) {
 			t.Errorf("%q: exit status %d, output %q, want %q", tc.args, code, out, tc.want)
 		}
+	}
+}
+
+// TestMenuSelectsOpen checks that the menu that Enter opens on an archive
+// has Open selected, though the archive's name doesn't tell what it is. It
+// also checks that the menu on a file that is no archive has Diff
+// selected.
+func TestMenuSelectsOpen(t *testing.T) {
+	inner := writeFiles(t, map[string]string{"f": "x\n"})
+	left := writeFiles(t, map[string]string{"text": "one\n"})
+	right := writeFiles(t, map[string]string{"text": "two\n"})
+	writeFile(t, filepath.Join(left, "packed"), tarOf(t, inner, nil))
+	writeFile(t, filepath.Join(right, "packed"), gzipped(t, tarOf(t, inner, nil)))
+	pt, offset := startInTerminal(t, left, right)
+	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
+	screen("[2 contents]")
+	// The tree lists packed and then text. Enter runs the row selected.
+	chooseInMenu(t, pt, offset, "\r")
+	screen("Select sides to open")
+	pt.Write("o")
+	screen("[1 items total] [1 identical]")
+	pressEsc(pt)
+	screen("[2 contents]")
+	pt.Write("j")
+	chooseInMenu(t, pt, offset, "\r")
+	screen("| │1 two")
+	pressEsc(pt)
+	screen("[2 contents]")
+	quit(t, pt, offset, "x")
+	if code := pt.Exit(); code != 0 {
+		t.Errorf("exit status %d", code)
 	}
 }

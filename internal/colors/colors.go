@@ -50,7 +50,7 @@ type Styles struct {
 	HelpSelect term.Style // the selected row in Help
 	Quit       term.Style // the quit prompt
 	QuitFocus  term.Style // the quit prompt's focused button
-	QuitKey    term.Style // the key of the quit prompt's Exit button, over the button, and the keys of the Compare popup's and the Actions popup's rows
+	QuitKey    term.Style // the key of the quit prompt's Exit button, over the button, and the keys of the Compare popup's and the menus' rows
 }
 
 // Default returns the default styles on a terminal with truecolour. Text

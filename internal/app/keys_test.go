@@ -618,29 +618,6 @@ func TestCompareKeys(t *testing.T) {
 	}
 }
 
-// An entry that doesn't open in the diff view says why in an error popup,
-// staying on the tree.
-func TestCantOpen(t *testing.T) {
-	left, right := t.TempDir(), t.TempDir()
-	for _, root := range []string{left, right} {
-		if err := os.Symlink("target", filepath.Join(root, "link")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a := testApp(80, 24)
-	ts := NewTreeScreen(a, TreeConfig{Styles: colors.Default(), Left: source.Disk(left), Right: source.Disk(right)})
-	a.Main = ts
-	ts.scan.Wait()
-	ts.Key(term.Rune('*'))
-	ts.scan.Lock()
-	ts.model.Select(ts.scan.Root.Find("link"))
-	ts.scan.Unlock()
-	a.key(term.Key{Code: term.KeyEnter})
-	if a.errTitle != unableToOpen || len(a.errTexts) != 1 || a.errTexts[0] != "Only regular files can be opened (both sides are symlinks)." || a.Main != ts || ts.message != "" {
-		t.Errorf("popup %q %q, main %T, message %q", a.errTitle, a.errTexts, a.Main, ts.message)
-	}
-}
-
 // TestDiffEditRefreshesTreePanels checks that an edit in the diff view opened
 // from the tree has the tree's panels read the entry again, as an edit in
 // the tree does, rather than show its size from before.

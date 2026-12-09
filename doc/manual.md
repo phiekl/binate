@@ -21,7 +21,8 @@ Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
 automatically, and the **spectate** symlink shows a single input on its own
 instead of comparing two. Extraction writes to a new directory for each
-session. **e** opens eligible files in your editor.
+session. Press **Enter** to see the actions available for the selected entry,
+such as comparing files, editing a file or opening an archive.
 
 It is Linux-only, needs /proc mounted to open files, and needs a terminal: if
 stdin or stdout is not a terminal, it exits with an error before drawing
@@ -75,16 +76,16 @@ devices and sockets are refused without opening them.
 An archive may be followed by a colon and a path in it, compared in place of the
 whole archive, as **tar:app-1.0.tar:app-1.0**. The path names a directory or a
 file read as an archive, which may be followed by another colon and a path in
-that, as in **zip:fw.zip:boot.tar.gz:etc**. This compares what **o** opens (see
-[Opening](#opening)), written as the tree's titles show it. Put the **@** and
-archive selection immediately after the initrd name and before any path inside
-it (see [Selecting archives](#selecting-archives)). An existing path takes
-precedence over a suffix. Otherwise, **binate** splits at the last colon or
-**@** with an existing file or pipe before it (see [Caveats](#caveats)). Inside
-an archive, an exact entry name takes precedence, even if the entry can't be
-read. Otherwise, **binate** splits at the last colon or **@** with an existing
-entry before it and opens that entry as an archive. A **..** after a colon
-stays inside that archive. For example, **a.tar:app/..** names the top of
+that, as in **zip:fw.zip:boot.tar.gz:etc**. This compares what **Open** in the
+menu opens (see [Opening](#opening)), written as the tree's titles show it. Put
+the **@** and archive selection immediately after the initrd name and before any
+path inside it (see [Selecting archives](#selecting-archives)). An existing path
+takes precedence over a suffix. Otherwise, **binate** splits at the last colon
+or **@** with an existing file or pipe before it (see [Caveats](#caveats)).
+Inside an archive, an exact entry name takes precedence, even if the entry can't
+be read. Otherwise, **binate** splits at the last colon or **@** with an
+existing entry before it and opens that entry as an archive. A **..** after a
+colon stays inside that archive. For example, **a.tar:app/..** names the top of
 **a.tar**.
 **imaginate** takes the same form without a prefix, as in **imaginate
 app-1.0.tar:app-1.0 app-1.1.tar:app-1.1**. If the path names nothing, or a file
@@ -481,11 +482,11 @@ sides, even where a symlink names its git directory by another path.
 
 ### Commits
 
-Three actions of the Actions popup, **a**, act on the commit that last changed
-the selected entry, the one its panel shows: **Commit message**, its key **m**,
-shows it, **Commit diff**, **d**, compares the trees before and after it, and
-**Commit stat**, **s**, counts the lines it changed. If both sides share the
-same commit, the action opens it directly. Otherwise, a picker titled
+The **Git** submenu of the menu, **g** (see [Menu](#menu)), lists three actions
+on the commit that last changed the selected entry, the one its panel shows:
+**Diff**, its key **d**, compares the trees before and after it, **Message**,
+**m**, shows it, and **Stat**, **s**, counts the lines it changed. If both sides
+share the same commit, the action opens it directly. Otherwise, a picker titled
 **Select side's commit to show**, **to compare** or **to count** lists the
 available commits with their 12-digit abbreviations and subjects.
 
@@ -498,9 +499,9 @@ shows that the lookup is in progress.
 
 Going back from a commit you chose reopens the picker with that side selected.
 Pressing **Esc** in the picker or going back from a shared commit returns to
-the Actions popup with the original action selected.
+the Git submenu with the original action selected.
 
-**Commit message** shows it as **git show --no-patch** does, in git's medium
+**Message** shows it as **git show --no-patch** does, in git's medium
 format: **commit** and its object name, **Merge:** and its parents abbreviated
 if it has more than one, **Author:** and **Date:**, the time authored in its own
 zone, then the message, indented by four spaces, tabs expanded and spaces at the
@@ -509,7 +510,7 @@ and signatures are neither shown nor checked. The text is in a box across the
 screen, after a blank line, its lines broken to fit; **j**, **k**, **PgDn**,
 **PgUp**, **gg**, **G** and their alternatives scroll it, and **Esc** goes back.
 
-**Commit stat** shows the files the commit changed as
+**Stat** shows the files the commit changed as
 **git show --stat --summary --diff-merges=first-parent --no-renames** does,
 without the message, after a blank line, at the width of the text, once counted
 in the background: a line for each file it changed, from its first parent, or
@@ -524,13 +525,13 @@ lines found on both sides, such as blank ones, as changed among many others that
 are. A commit changing no files, as an empty one, says **no files changed**.
 **Esc** stops counting.
 
-**Commit diff** opens the tree view on the commit's first parent's tree and its
+**Diff** opens the tree view on the commit's first parent's tree and its
 own, named by the commit, abbreviated as **git rev-parse --short** does, with a
 **^** for the parent's, as **1a2b3c4^** and **1a2b3c4**. The entry is selected
 in them. A commit without parents is compared with an empty tree, named **(no
 parent)**; for a merge, the status bar says it is compared with the first of its
 parents. The trees are those of any other revisions: their entries have their
-own last changes, and the commit actions and **Enter** work in them too.
+own last changes, and the menu and its commit actions work in them too.
 **Esc**, once nothing else is left to close, goes back to the view they were
 opened from, and the comparison is cancelled.
 
@@ -807,9 +808,9 @@ could change, as of control characters, bytes beyond ASCII or an unclosed
 quote, is shown as it is.
 
 The **.initrd** and **.ucode** sections are files of the archives as they are
-packed, and differ as a whole. Press **o** on one to open it as an initrd and
-compare what it holds, as with another UKI's or an extracted initrd (see
-[Opening](#opening) and [Cpio archives and
+packed, and differ as a whole. Choose **Open** in the menu of one to open it as
+an initrd and compare what it holds, as with another UKI's or an extracted
+initrd (see [Opening](#opening) and [Cpio archives and
 initrds](#cpio-archives-and-initrds)). Give one after the image and a colon, as
 **uki:linux.efi:01.initrd**, to compare it from the start (see
 [Inputs](#inputs)).
@@ -881,9 +882,9 @@ such as **boot**, is marked against a blank row. The tree mark compares only
 the partitions' contents. The panels for a partition end after the table details
 because a partition has no file mode, owner, link count or timestamps.
 
-Press **o** on a partition to open the archive, EROFS image, FAT file system or
-ISO 9660 image it contains. To open it from the command line, append the
-partition name after a colon, as in **disk:disk.img:p2** (see
+Choose **Open** in a partition's menu to open the archive, EROFS image, FAT file
+system or ISO 9660 image it contains. To open it from the command line, append
+the partition name after a colon, as in **disk:disk.img:p2** (see
 [Opening](#opening) and [Inputs](#inputs)). With **-g**, an argument beginning
 **disk:** is a git revision expression.
 
@@ -915,8 +916,8 @@ file or a pipe. The same input combinations are available as for [tar
 archives](#tar-archives). **binate** reads FAT12, FAT16 and FAT32, including
 images of an ESP (EFI system partition) or a FAT-formatted memory card. It
 uses **pxy.se/go/fatfs**, which follows Linux's vfat driver. To compare a FAT
-file system inside a disk image, press **o** on its partition or give the
-partition on the command line, as in **disk:disk.img:p1**.
+file system inside a disk image, choose **Open** in its partition's menu or give
+the partition on the command line, as in **disk:disk.img:p1**.
 
 **binate** uses an entry's long name when available. It decodes short names
 using code page 437 and applies the entry's lowercase flags. Name comparisons
@@ -970,8 +971,8 @@ Use **iso:**_file_, as in **iso:install.iso**, to compare an ISO 9660 image
 from a file or a pipe. It supports the same input combinations as [tar
 archives](#tar-archives). **binate** reads these images with
 **pxy.se/go/iso9660**, which follows Linux's isofs driver. To compare an image
-inside a disk image, press **o** on its partition or specify the partition on
-the command line, as in **disk:disk.img:p1**.
+inside a disk image, choose **Open** in its partition's menu or specify the
+partition on the command line, as in **disk:disk.img:p1**.
 
 **binate** uses Rock Ridge names and attributes when available and Joliet
 names otherwise. If the primary root directory is empty, Joliet takes
@@ -1082,18 +1083,20 @@ total size, the directories, the symlinks and the other entries, as **[23
 files, 1.2 MiB] [4 directories] [1 symlink]**. For a work tree, the git status
 counts follow. The total size is left out for a git revision or the index, as
 binate looks up file sizes there only for the selected file. The preview shows
-the start of the selected file. **Enter** shows the whole file in one box, with
-line numbers, and the status bar counts its lines. **o** opens a directory or
-an archive in a single pane of its own. **x** offers the entry's own name in
-the session directory (see [Extracting](#extracting)). **e** edits a file
-without asking which side to edit.
+the start of the selected file, ending in **more lines, Enter v shows all** when
+it has more. In the menu that **Enter** opens, the row of the diff view is named
+**View**, its key **v**, and shows the whole file in one box, with line numbers,
+and the status bar counts its lines. **Open** opens a directory or an archive in
+a single pane of its own. **Extract** offers the entry's own name in the session
+directory (see [Extracting](#extracting)). **Edit** edits a file without asking
+which side to edit.
 
 The keys for comparing do nothing. In the tree, these are **c**, **\***, **n**
 and **N** outside a search, **Shift+Down** and **Shift+Up**, and **Tab** in the
 filter bar. In the file view, they are **f**, **n**, **N**, **Shift+Down** and
 **Shift+Up**. **spectate** rejects **-g**, **--cached**, **-C**, **-c**, **-q**
-and **-U**. The Actions popup and the commit actions of a git side work as they
-do in **binate**. A commit's trees still compare two sides as usual.
+and **-U**. The Actions and Git submenus of the menu work as they do in
+**binate**. A commit's trees still compare two sides as usual.
 
 ## Comparing
 
@@ -1239,7 +1242,9 @@ selection and expansion by path.
 
 - **Home**, **gg** / **End**, **G**: Move to the first or last row.
 
-- **l**, **Right**: Expand the selected directory.
+- **l**, **Right**: Expand the selected directory. On a filter result, leave
+  the filter and show the entry in the tree. **F** opens the filter bar with
+  the same text again.
 
 - **L** (Shift+l), **Shift+Right**: Expand the selected directory and every
   directory below it, including one-sided ones, even if the selected directory
@@ -1270,33 +1275,20 @@ selection and expansion by path.
   While a filter is applied, only the rows it lists are stops. While searching,
   **n** and **N** go between matches instead (see [Search](#search)).
 
-- **Enter**: Open the diff view on a pair of files, or on a file present on one
-  side only, against an empty side. Expand or collapse a directory. On a filter
-  result, show it in the tree instead. Symlinks and special files are not
-  opened.
-
-- **o**: Open the selected directory or archive as a comparison of its own
-  (see [Opening](#opening)).
-
-- **x**: Extract the selected entry into the extract directory (see
-  [Extracting](#extracting)).
+- **Enter**: Open the menu of actions available for the selected entry (see
+  [Menu](#menu)).
 
 - **F**: Filter by name (see [Filter](#filter)).
 
 - **/**: Search the names (see [Search](#search)).
 
-- **e**: Edit the selected entry (see [Editing](#editing)).
-
 - **c**: Choose what to compare (see [Compare](#compare)).
-
-- **a**: Run an action on the selected entry, as a checksum, or in git mode
-  showing the commit that last changed it (see [Actions](#actions)).
 
 - **r**: Scan again, comparing what is chosen. A running scan is cancelled.
 
 - **Esc**: Close an action's result, or else end a search, or else clear an
   applied filter, or else, in a commit's trees or a comparison opened with
-  **o**, go back to the view they were opened from.
+  **Open**, go back to the view they were opened from.
 
 ### Panels
 
@@ -1382,16 +1374,17 @@ lines above the panels. When the selected entry is a pair of files whose
 contents differ, or a file on one side only, it shows the entry's first changes,
 as the diff view shows them, with one unchanged line around each change and the
 unchanged lines before the first left out. It doesn't scroll: when more changes
-are left out, its last row says **more changes, Enter shows all** on both sides,
-or **Enter shows all** in narrower panes, as Enter opens the diff view. A side
-that can't be shown says why in its pane, as the diff view does (see [Diff
-view](#diff-view)). For any other entry it says why, dimmed and centered between
-dots on both sides, as **··· contents identical ···**, **··· contents not
-verified ···** or **··· directories have no preview ···**: its rows stay, so the
-tree keeps its height as the selection moves. The preview takes a third of the
-tree's rows, from 3 to 8, and only while the tree keeps at least 10, so a
-terminal needs about 31 rows for it. Like the panels, the files are read in the
-background, showing **…** meanwhile, and again after a rescan or an edit.
+are left out, its last row says **more changes, Enter d shows all** on both
+sides, or **Enter d shows all** in narrower panes, as **Enter** opens the menu,
+where **d** opens the diff view. A side that can't be shown says why in its
+pane, as the diff view does (see [Diff view](#diff-view)). For any other entry
+it says why, dimmed and centered between dots on both sides, as **··· contents
+identical ···**, **··· contents not verified ···** or **··· directories have no
+preview ···**: its rows stay, so the tree keeps its height as the selection
+moves. The preview takes a third of the tree's rows, from 3 to 8, and only while
+the tree keeps at least 10, so a terminal needs about 31 rows for it. Like the
+panels, the files are read in the background, showing **…** meanwhile, and again
+after a rescan or an edit.
 
 ### Compare
 
@@ -1428,38 +1421,106 @@ the expanded directories and the selection. A change while a scan runs also
 starts it again. The status bar says why a new scan started. **r** scans again
 with what is chosen.
 
-### Actions
+### Menu
 
-**a** opens a popup, in the style of the Compare popup, listing actions to run
-on the selected entry by name:
+Press **Enter** to see the actions available for the selected entry. The menu
+uses the style of the Compare popup. Its title is the entry's path, shortened
+in the middle if it is wider than the rows. The example shows all the rows in
+order.
 
-    SHA-256  checksum of each side
-    SHA-384  checksum of each side
-    SHA-512  checksum of each side
-    Extract  copy it into the extract directory
+    ┌──────────────────────────────────────────────┐
+    │  images/rootfs.tar                           │
+    ├──────────────────────────────────────────────┤
+    │  Diff       Compare files in the diff view   │
+    │  Edit       Edit file in external editor     │
+    │  Open       Open as a comparison of its own  │
+    │  Extract    Copy data to external directory  │
+    ├──────────────────────────────────────────────┤
+    │  Git     ›  Inspect last commit              │
+    │  Actions ›  Other actions, checksums         │
+    ├──────────────────────────────────────────────┤
+    │  Enter or a key chooses, Esc closes          │
+    └──────────────────────────────────────────────┘
 
-Each name is in bold, with the letter of its key highlighted, the first one in
-the name regardless of case, as the **2** of **SHA-256** and the **x** of
-**Extract**. The letter takes **quitkey**, yellow, or is underlined without
-colour (see [Environment](#environment)). A name that lacks its key is followed
-by it in parentheses. The descriptions are dimmed for the names to stand out,
-except on the selected row.
+Each row's name is in bold, with the letter of its key highlighted, the first
+one in the name regardless of case, as the **D** of **Diff**. The letter takes
+**quitkey**, yellow, or is underlined without colour (see
+[Environment](#environment)). A name that lacks its key is followed by it in
+parentheses. **Git** and **Actions** open submenus, which the **›** after their
+names marks, and a rule sets them apart from the rows above. The descriptions
+are dimmed for the names to stand out, except on the selected row. The menu
+leaves out a row that can't be run.
 
-**Extract** works like **x** in the tree and is dimmed when extraction is
-off (see [Extracting](#extracting)). In git mode, the commit actions
-follow (see [Commits](#commits)). They are dimmed for entries with no commit
-on either side.
+**Diff** opens the diff view on a pair of files, or on a file present on one
+side only, against an empty side (see [Diff view](#diff-view)). **Edit** edits
+the entry (see [Editing](#editing)), **Open** opens a directory or an archive as
+a comparison of its own (see [Opening](#opening)), and **Extract** copies the
+entry into the extract directory (see [Extracting](#extracting)). **Git** and
+**Actions** open submenus, described below. When a single side is shown on its
+own, **View** (**v**) shows the file in the file view (see
+[Spectate](#spectate)).
 
-    Commit message  commit that last changed it, as git show
-    Commit diff     trees before and after that commit
-    Commit stat     files that commit changed, as git show --stat
+A row that can't apply to the entry is left out, as **Diff** on a symlink,
+**Edit** when no editor is set, or **Extract** while extraction is off.
+**Diff** needs a regular file on a side, and an entry on neither side, shown in
+git mode only for its status, as a directory whose deletion is staged, has
+none. The rows shown keep this order. When no row applies, as on a pair of
+symlinks while extraction is off, no menu opens, and the status bar says
+**nothing can be done with this entry**.
 
-**j**, **k** and the other keys that move through Help move the selection, and
-**Enter** runs the selected action. A row's key runs it at once, even a key that
-otherwise moves the selection. **Esc** closes the popup. An action that can't
-run on the entry, as a checksum of a directory, is dimmed whole, its name too,
-and choosing it closes the popup and says why in the status bar, as **SHA-256
-needs a regular file on a side**.
+The menu selects **Open** if either side is a directory or a detected archive.
+For other entries it selects **Diff** or **View** if offered, with **Edit** as
+the fallback. If none of these defaults applies, the menu opens with no row
+selected.
+
+When you press **Enter**, binate reads the first bytes of each regular file in
+the background to check whether it is an archive. A file opposite a directory
+is read too, for the popup that **Open** shows to choose a default side (see
+[Opening](#opening)). When neither side is a directory and the check rules out
+each regular file as an archive, the menu omits **Open**. If the check fails,
+**Open** stays available, and opening that file says why it fails, for example
+when it can't be read or a compressed stream exceeds **BINATE_DICT_LIMIT** (see
+[Environment](#environment)). If the check takes a moment, the status bar says
+**checking whether it is an archive…**. **Esc**, **Ctrl+c** and **Ctrl+z** stop
+it without opening the menu. **Ctrl+c** then asks to quit and **Ctrl+z**
+suspends, as usual. Other keys pressed meanwhile are kept, and the menu handles
+them once it opens. **Enter** then **d**, typed quickly, opens the diff view.
+
+**j**, **k** and the other keys that move through Help move the selection. With
+no row selected, **j** or **Down** selects the first row and **k** or **Up** the
+last. On a terminal too short for the whole menu, the first row is shown even
+while no row is selected, with the title scrolled out of view. **Enter** runs
+the selected row and has no effect until you select one. A row's key runs it
+at once. When **Git** is shown, **g** opens its submenu. With no **Git** row,
+**gg** moves to the first row. **Home** also moves to the first row. **Esc**
+closes the menu. The entry can change while the menu is open, as when the scan
+finds it identical and hides it. A row chosen then runs only if the entry is
+still selected and the row still applies to it. Otherwise the menu closes, and
+the status bar says **the entry is no longer shown** or **that can no longer be
+done with this entry**. The popups that ask which sides to open or to extract
+check the same when a side is chosen.
+
+**a** opens the Actions submenu, titled **Actions**, listing actions to run on
+the selected entry. The key of each is the digit highlighted in its name:
+
+    SHA-256  Checksum of each side
+    SHA-384  Checksum of each side
+    SHA-512  Checksum of each side
+
+The **Git** submenu lists the commit actions for the entry (see
+[Commits](#commits)):
+
+    Diff     Compare trees before and after commit
+    Message  Show commit message, as git show
+    Stat     List changed files, as git show --stat
+
+**Git** appears when either side has a commit for the entry, including when that
+side was given as a **git:** input. It also appears while the commit lookup is
+in progress. Choosing a commit action during the lookup shows **still finding
+the commit that last changed it**. The menu leaves **Actions** out for an entry
+no checksum applies to, as a directory. A submenu opens with its first row
+selected, and its keys work as the menu's do. **Esc** goes back to the menu, its
+selection kept.
 
 An action's result replaces the preview, below a divider titled with the
 action's name, or, on a terminal too short for the preview, the panels. On one
@@ -1573,20 +1634,27 @@ with an empty query ends searching too.
 
 ### Opening
 
-**o** opens the selected entry as a comparison of its own, in place of the tree.
-A directory opens as itself. A regular file is read as an archive of any format
-**imaginate** tells by its start (see [Imaginate](#imaginate)). A side not
-opened keeps the whole tree it had, which is then compared with what was opened
-on the other side. **Esc** goes back to the tree it was opened from, with the
-same entry selected.
+**Open** in the menu, **o**, opens the selected entry as a comparison of its
+own, in place of the tree (see [Menu](#menu)). A directory opens as itself. A
+regular file is read as an archive of any format **imaginate** tells by its
+start (see [Imaginate](#imaginate)). A side not opened keeps the whole tree it
+had, which is then compared with what was opened on the other side. **Esc** goes
+back to the tree it was opened from, with the same entry selected.
 
-If both sides have a directory or a file, a popup titled **Select sides to
-open** asks which to open. **o** opens both, as does **Enter** on the first
-row, which is selected. **h** or **Left** opens the left side only, and **l**
-or **Right** the right side only. **Esc** closes the popup. If only one side has
-a directory or a file, it opens at once. A symlink, a special file or a missing
-entry doesn't open, and a box titled **Unable to open** says why. A directory on
-disk replaced by a symlink since the scan doesn't open either.
+If both sides have a directory or a regular file, a popup titled **Select sides
+to open** asks which to open. **o** opens both, as does **Enter** on the first
+row. The first row is selected by default. If the archive check rules out a
+file or fails, the popup selects the other side alone when it is a directory
+or an archive. **h** or **Left** opens the left side, **l** or **Right** opens
+the right side, and **Esc** closes the popup. If only one side has a directory
+or a regular file, **Open** tries that side at once. Symlinks, special files and
+missing sides are ineligible. A directory on disk replaced by a symlink since
+the scan doesn't open either.
+
+If a recheck finds a type change before you choose **Open**, the menu discards
+its earlier archive check for that side. If a file's contents change while the
+menu or this popup is open and the file stays regular, the default can still
+reflect the earlier check. Reopen the entry menu to check the file again.
 
 Opening lines up what the sides given don't. Two release tarballs often hold a
 directory named after each version, as **app-1.0/** and **app-1.1/**, on rows of
@@ -1645,7 +1713,8 @@ sessions started in the same second apart. The name doesn't reveal the inputs,
 as other users can list **/tmp**. The directory is private. **/tmp** is often a
 tmpfs that is cleared at boot, and systemd-tmpfiles may remove old files from
 it. Move anything you want to keep. If the default directory can't be created,
-**binate** warns and starts with extraction off. Press **x** to see why.
+**binate** warns and starts with extraction off, and the menu leaves **Extract**
+out.
 
 On exit, **binate** removes an empty session directory. If it contains
 extracted entries, **binate** prints the directory's current path after
@@ -1677,15 +1746,14 @@ session removes the comparison directory. A session can't read what earlier
 sessions extracted, unless it is under an input it is allowed to read (see
 [Landlock](#landlock)).
 
-Press **x** in the tree or choose **Extract** from the Actions popup. If both
-sides have a directory, file or symlink at the selected path, press **x** for
-both, **h** for the left or **l** for the right. The Extract box asks for a
-destination for each chosen side, starting on the left. It shows the source path
-and proposes **left/**_name_ or **right/**_name_, or just _name_ for
-**spectate**, which you can edit with the filter bar's editing keys. The
-proposed name preserves the original filename bytes and shows invalid UTF-8
-bytes as escapes such as **\xff**. Press **Enter** to accept the name or **Esc**
-to cancel.
+Choose **Extract** in the menu, **x** (see [Menu](#menu)). If both sides have a
+directory, file or symlink at the selected path, press **x** for both, **h** for
+the left or **l** for the right. The Extract box asks for a destination for each
+chosen side, starting on the left. It shows the source path and proposes
+**left/**_name_ or **right/**_name_, or just _name_ for **spectate**, which you
+can edit with the filter bar's editing keys. The proposed name preserves the
+original filename bytes and shows invalid UTF-8 bytes as escapes such as
+**\xff**. Press **Enter** to accept the name or **Esc** to cancel.
 
 Choose a relative path inside the session directory, with no symlink among
 its parent directories. When extracting both sides, choose distinct
@@ -1740,7 +1808,7 @@ or **--extract-dir** outside the inputs to avoid it.
 When extracting a directory that contains the session directory, **binate**
 skips the session directory. It also excludes the session directory and its
 contents as extraction sources. If that leaves neither side eligible, the
-status bar explains why.
+menu leaves **Extract** out.
 
 ## Diff view
 
@@ -1753,7 +1821,7 @@ changed line, and **-** or **+** for a line on one side only. As in the tree,
 the marks have their colours. A marked line has a faint background by side, as
 in **git diff**, red on the left and green on the right, and the cell opposite a
 line on one side only has none. Changed text inside a changed line has a
-stronger one. It opens on **Enter** in the tree.
+stronger one. It opens from **Diff** in the tree's menu (see [Menu](#menu)).
 
 It shows UTF-8 encoded text of up to 10 MiB per side. A side that is not valid
 UTF-8, such as a binary file, or is larger, does not open: the tree stays, and a
@@ -1761,11 +1829,11 @@ red box titled **Unable to open** says why, as
 **Only UTF-8 encoded text files can be opened (the left side is not).**, wrapped
 at 80 columns, or narrower on a narrower terminal, until a key closes it. When
 the sides fail differently, the box lists each side's reason on its own line,
-starting with **-**. Tree entries open only if each side is a regular file or
-missing. Symlinks and special entries in the tree don't open. Once open, as
-after an edit, each side that can't be shown says why in its own box instead,
-in red, as **Unable to show data that is not UTF-8 encoded.**, and the
-box of a side that could be says which side couldn't, as **Unable to compare
+starting with **-**. The tree's menu offers **Diff** only when each side is a
+regular file or missing, and leaves it out for symlinks and special entries.
+Once open, as after an edit, each side that can't be shown says why in its own
+box instead, in red, as **Unable to show data that is not UTF-8 encoded.**, and
+the box of a side that could be says which side couldn't, as **Unable to compare
 files due to an error on the left side.**
 
 Lines are compared with an anchored diff: lines that appear once on each side
@@ -1813,9 +1881,9 @@ lines, the whole file is shown.
 
 ## Editing
 
-**e** opens the selected entry in the tree view, or the pair shown in the diff
-view, in your editor: **VISUAL**, or else **EDITOR** (see
-[Environment](#environment)).
+**Edit** in the tree's menu, **e** (see [Menu](#menu)), opens the selected entry
+in your editor, as **e** does for the pair shown in the diff view. The editor is
+**VISUAL**, or else **EDITOR** (see [Environment](#environment)).
 
 A box like Help, titled **Select side to edit**, lists the paths of the sides
 that can be edited after their keys (home as **~**, shortened in the middle when
@@ -1827,11 +1895,12 @@ without editing, and other keys are ignored meanwhile. A side can be edited only
 if it is an existing regular file. Directories, missing sides, symlinks,
 **/dev/null** and files in archives cannot be edited. If only one side can be
 edited, the box lists it and shows a dimmed explanation for the unavailable
-side. The unavailable side's key does nothing. If neither side can be edited
-or there is no editor configured, a red box titled **Unable to edit** says
-why. If the editor fails to start or exits with an error status, the box is
-titled **Failed to edit**. Any key closes it without acting on the screen
-behind. **Ctrl+c** closes it and asks to quit.
+side. The unavailable side's key does nothing. The tree's menu leaves **Edit**
+out when neither side can be edited or no editor is set. In the diff view, **e**
+then shows a red box titled **Unable to edit** that says why. If the editor
+fails to start or exits with an error status, the box is titled **Failed to
+edit**. Any key closes it without acting on the screen behind. **Ctrl+c** closes
+it and asks to quit.
 
 The editor is run by the unrestricted parent (see [Process
 structure](#process-structure)), attached to the terminal, and runs without
@@ -1924,7 +1993,7 @@ while a file containing the ESC byte shows a highlighted **\x1b**.
   quotes, or, if it holds any other byte, in **$'...'** with each such byte as
   an escape, as **\E** for ESC and **\303\245** for **å**. Unlike bash,
   printable characters beyond ASCII are escaped too, as invalid UTF-8 is.
-- Any other hyperlink, as a checksum's (see [Actions](#actions)), is written
+- Any other hyperlink, as a checksum's (see [Menu](#menu)), is written
   only if its target is valid UTF-8 without control characters, C0, DEL or C1,
   which could end the sequence. Otherwise the text is shown without a link.
 
@@ -1964,15 +2033,16 @@ escapes unambiguous.
   dim, and rows and lines have no background. In the selected row and in reverse
   video, escapes are underlined instead.
 
-- **VISUAL**, **EDITOR**: The editor **e** runs, given the path to edit as its
-  last argument: a relative path starts with **./**, so that no file name can be
-  taken for an option (**-name**) or an editor command (**+name**). The parent
-  reads it once, at startup, and splits it on spaces, without shell quoting. The
-  one used, **VISUAL** unless it is empty or only spaces, may contain only ASCII
-  letters, digits, spaces and **-\_./+=,:@%~**. If it contains anything else,
-  **binate** exits with an error before it starts. The other one is not read.
-  These are enough for an ordinary command, and keep control characters out of
-  the editor's name, which the error popups quote.
+- **VISUAL**, **EDITOR**: The editor that **Edit** in the menu and **e** in the
+  diff view run, given the path to edit as its last argument: a relative path
+  starts with **./**, so that no file name can be taken for an option
+  (**-name**) or an editor command (**+name**). The parent reads it once, at
+  startup, and splits it on spaces, without shell quoting. The one used,
+  **VISUAL** unless it is empty or only spaces, may contain only ASCII letters,
+  digits, spaces and **-\_./+=,:@%~**. If it contains anything else, **binate**
+  exits with an error before it starts. The other one is not read. These are
+  enough for an ordinary command, and keep control characters out of the
+  editor's name, which the error popups quote.
 
 - **BINATE_EXTRACT_DIR**: Directory to extract into instead of a new directory
   in **TMPDIR**. An empty value turns extraction off. **--extract-dir**
@@ -2035,7 +2105,7 @@ The keys of **BINATE_COLORS**, with their defaults:
 - **quitfocus** (1;97;44): the quit prompt's focused button, bold white on blue.
 - **quitkey** (1;93): the **x** of the **Exit** button, bold yellow, over the
   button's own colour, and the letters of the Compare popup's rows and of the
-  Actions popup's rows that are their keys.
+  menus' rows that are their keys.
 
 Text and marks use only the 16 ANSI colours by default, so they follow the
 terminal's palette, light or dark. The backgrounds are faint tints for a dark

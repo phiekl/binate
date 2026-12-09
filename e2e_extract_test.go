@@ -50,7 +50,7 @@ func TestExtract(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 contents]")
 	pt.Write("/app\r")
-	pt.Write("ax")
+	chooseInMenu(t, pt, offset, "x")
 	screen("Select sides to extract")
 	pt.Write("x")
 	screen("Extract the left side")
@@ -64,7 +64,7 @@ func TestExtract(t *testing.T) {
 	pt.Write("q")
 
 	// Again, confirming the overwrites, and refusing a name outside.
-	pt.Write("ax")
+	chooseInMenu(t, pt, offset, "x")
 	screen("Select sides to extract")
 	pt.Write("x")
 	screen("Extract the left side")
@@ -113,8 +113,8 @@ func TestExtract(t *testing.T) {
 }
 
 // TestExtractOff checks that an empty BINATE_EXTRACT_DIR, or an empty
-// --extract-dir overriding the variable, turns extracting off, that x and
-// the Actions popup then say so, and that a session that extracts nothing
+// --extract-dir overriding the variable, turns extracting off, that the
+// menu then leaves Extract out, and that a session that extracts nothing
 // leaves no directory behind.
 func TestExtractOff(t *testing.T) {
 	src := writeFiles(t, map[string]string{"f": "x\n"})
@@ -131,12 +131,8 @@ func TestExtractOff(t *testing.T) {
 		pt.Start(cmd)
 		offset := pt.Wait(0, enterScreen)
 		pt.WaitScreen(100, 30, offset, "[1 contents]")
-		for _, keys := range []string{"ax", "x"} {
-			pt.Write(keys)
-			pt.WaitScreen(100, 30, offset, "extracting is turned off by an empty --extract-dir or BINATE_EXTRACT_DIR")
-			pt.Write("j")
-			pt.WaitScreen(100, 30, offset, "[1 contents]")
-		}
+		menuWithout(t, pt, offset, "Extract")
+		pt.WaitScreen(100, 30, offset, "[1 contents]")
 		quit(t, pt, offset, "x")
 		if code := pt.Exit(); code != 0 {
 			t.Errorf("%q: exit status %d", args, code)
@@ -164,7 +160,7 @@ func TestExtractOff(t *testing.T) {
 // BINATE_EXTRACT_DIR, extractions go to a new directory in TMPDIR, whose
 // path is printed on exit, escaped, and that a session that extracts
 // nothing leaves nothing there. When no directory can be made in TMPDIR,
-// binate still starts, warns, and x says why extracting is off.
+// binate still starts and warns, and the menu leaves Extract out.
 func TestExtractDefault(t *testing.T) {
 	src := writeFiles(t, map[string]string{"f": "x\n"})
 	// A line feed in the path must not reach the terminal as one.
@@ -197,7 +193,7 @@ func TestExtractDefault(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 left]")
 	pt.Write("/f\r")
-	pt.Write("x")
+	chooseInMenu(t, pt, offset, "x")
 	screen("to │ left/f")
 	pt.Write("\r")
 	screen("any key closes")
@@ -223,8 +219,7 @@ func TestExtractDefault(t *testing.T) {
 
 	pt, offset = start(filepath.Join(src, "f"))
 	screen("[1 left]")
-	pt.Write("x")
-	screen("extracting is off, as no directory could be made in TMPDIR")
+	menuWithout(t, pt, offset, "Extract")
 	quit(t, pt, offset, "x")
 	if code := pt.Exit(); code != 0 {
 		t.Errorf("exit status %d", code)
@@ -252,7 +247,7 @@ func TestExtractDefaultHidden(t *testing.T) {
 	}
 	pt.Write("*")
 	pt.Write("/tmp\r")
-	pt.Write("x")
+	chooseInMenu(t, pt, offset, "x")
 	screen("Select sides to extract")
 	pt.Write("h")
 	screen("to │ left/tmp")
@@ -290,8 +285,7 @@ func TestExtractGit(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 contents]")
 	pt.Write("/dir\r")
-	// x in the tree, as in the Actions popup.
-	pt.Write("x")
+	chooseInMenu(t, pt, offset, "x")
 	screen("Select sides to extract")
 	pt.Write("h")
 	screen("to │ left/dir")
@@ -327,7 +321,7 @@ func TestExtractUnreadable(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[2 left]")
 	pt.Write("/lib\r")
-	pt.Write("x")
+	chooseInMenu(t, pt, offset, "x")
 	screen("to │ left/lib")
 	pt.Write("\r")
 	screen("Extracted, except 1 entry that could not be read")

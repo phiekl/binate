@@ -161,14 +161,15 @@ type commitView struct {
 	// repick opens the popup choosing a side again on the screen, as when
 	// going back from a side chosen in it, to choose the other.
 	repick func(*commitPicker)
-	// reopen opens the Actions popup again on the screen, as when going
-	// back from the action run from it.
+	// reopen opens the Git submenu again, which the action was chosen in.
+	// It is called when going back from the action.
 	reopen func()
 }
 
-// commitAction is an action of the Actions popup, in git mode, on the
-// commit that last changed the selected entry: showing it, comparing the
-// trees before and after it, or counting the lines it changed.
+// commitAction is an action on the commit that last changed the selected
+// entry, which shows the commit, compares the trees before and after it,
+// or counts the lines it changed. In git mode, the commit actions are
+// listed in the Git submenu of the entry's menu.
 type commitAction struct {
 	key        rune
 	name, what string
@@ -184,12 +185,12 @@ const (
 	commitStat
 )
 
-// commitActions are the commit actions, in the popup's order, after the
-// other actions.
+// commitActions are the commit actions, sorted by key as the Git submenu
+// lists them.
 var commitActions = []commitAction{
-	{key: 'm', name: "Commit message", what: "commit that last changed it, as git show"},
-	{key: 'd', name: "Commit diff", what: "trees before and after that commit", kind: commitTrees},
-	{key: 's', name: "Commit stat", what: "files that commit changed, as git show --stat", kind: commitStat},
+	{key: 'd', name: "Diff", what: "Compare trees before and after commit", kind: commitTrees},
+	{key: 'm', name: "Message", what: "Show commit message, as git show"},
+	{key: 's', name: "Stat", what: "List changed files, as git show --stat", kind: commitStat},
 }
 
 // hasCommits reports whether any of roots has commits to show, as in git
@@ -203,21 +204,12 @@ func hasCommits(roots ...source.Root) bool {
 	return false
 }
 
-// commitRows returns the Actions popup's rows for the commit actions on
-// the entry whose changes ckey asks for. The rows are dimmed if the entry
-// has no commit. When single is set, a single side is shown, and the
-// reason talks about the entry rather than a side.
-func commitRows(ckey changeKey, single bool) []view.ActionRow {
-	needs := " needs a side in a git commit"
-	if single {
-		needs = " needs an entry in a git commit"
-	}
+// commitRows returns the rows of the commit actions, in the order of
+// commitActions.
+func commitRows() []view.ActionRow {
 	rows := make([]view.ActionRow, len(commitActions))
 	for i, a := range commitActions {
 		rows[i] = view.ActionRow{Key: a.key, Name: a.name, What: a.what}
-		if ckey == (changeKey{}) {
-			rows[i].Why = a.name + needs
-		}
 	}
 	return rows
 }
@@ -250,7 +242,8 @@ func (c commitView) start(a commitAction, ckey changeKey, changes *changeReader)
 		show, title = commitView.showStat, statTitle
 	}
 	// Going back from a commit shown at once, the same on both sides, or
-	// closing the popup choosing a side, opens the Actions popup again.
+	// closing the popup choosing a side, opens the popup the action was
+	// chosen in again.
 	direct := c
 	if c.reopen != nil {
 		direct.back = func() {

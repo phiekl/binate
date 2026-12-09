@@ -64,14 +64,16 @@ type App struct {
 	// OpenArchive, if set, reads a file opened in the tree as an archive,
 	// and archives keeps those read, to open again without reading them.
 	OpenArchive ArchiveOpener
+	// IsArchive, if set, reports whether a regular file selected in the
+	// tree is an archive of any format, for its menu to offer opening it
+	// first (see ArchiveDetector).
+	IsArchive ArchiveDetector
 	// Extract, if set, is the directory extractions go to, as allowed,
 	// and stopExtract, while one runs, stops it, removing what it wrote,
 	// and waits for it, for Run to end without leaving it half written.
 	Extract     *extract.Dir
 	stopExtract func()
-	// ExtractOff says why extracting is off when Extract is nil.
-	ExtractOff string
-	archives   map[archiveKey]source.Root
+	archives    map[archiveKey]source.Root
 	// Styles draw the quit prompt.
 	Styles colors.Styles
 	// Header, unless IsZero, as when a side's Path is set, is shown in a
@@ -247,6 +249,15 @@ func (a *App) drawMain() {
 }
 
 func (a *App) key(k term.Key) {
+	if k == term.Ctrl('c') || k == term.Ctrl('z') {
+		// These keys act at once, before the keys queued while the
+		// entry's menu waits to open. The menu and the queue are dropped,
+		// as the queued keys would otherwise reach the quit prompt or be
+		// taken for something else after the suspend.
+		if t, ok := a.Main.(*TreeScreen); ok && t.entry.detecting != nil {
+			t.entry.stopDetecting()
+		}
+	}
 	switch {
 	case k == term.Ctrl('z'):
 		a.Suspend()

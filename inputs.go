@@ -129,7 +129,7 @@ func detectFormat(start func() io.Reader) (string, error) {
 		if readErr != nil {
 			return "", readErr
 		}
-		return "", errors.New("empty, not an archive")
+		return "", errEmptyArchive
 	}
 	names := archiveBackends()
 	var detectErr error
@@ -150,6 +150,9 @@ func detectFormat(start func() io.Reader) (string, error) {
 	}
 	return "", &notArchiveError{formats: names}
 }
+
+// errEmptyArchive is the error of an archive that is empty.
+var errEmptyArchive = errors.New("empty, not an archive")
 
 // notArchiveError is the error of an archive no format tells by its
 // start, of formats.

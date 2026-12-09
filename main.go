@@ -322,8 +322,8 @@ func runParent() int {
 		}
 		p.session = session
 	case !chosen:
-		// Without a directory for extractions, binate still starts, and
-		// the child explains why extracting is off when it is tried.
+		// Without a directory for extractions, binate warns and still
+		// starts, with extracting off.
 		session, err := makeTempSessionDir(os.TempDir(), time.Now)
 		if err != nil {
 			cli.Warn(log, "extracting is off", "error", err)

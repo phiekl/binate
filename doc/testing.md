@@ -60,9 +60,9 @@ passes on the rest of its output in the background, and `ptytest.Term.Exit`
 waits for it.
 
 - **Under Landlock:** a session with a root given through a symlink: rescanning
-  after a file was replaced by rename, and opening the diff view on it, plus
-  `-v` reporting Landlock and the seccomp filter as enabled, or the filter as
-  unavailable on a kernel without seccomp filters.
+  after a file was replaced by rename, and opening the diff view on it from the
+  menu, plus `-v` reporting Landlock and the seccomp filter as enabled, or the
+  filter as unavailable on a kernel without seccomp filters.
 - **Process split:** quitting, `kill -9` of the child, and SIGTERM and SIGHUP
   sent to the parent all leave the terminal in its saved settings and off the
   alternate screen, with the expected exit status and the cursor on a fresh line
@@ -76,12 +76,16 @@ waits for it.
   neither q nor Esc quits.
 - **Tree view:** marks and counts, the panels' full paths and their links,
   showing identical entries, difference jumps and Help, read from the screen as
-  a terminal would show it (`ptytest.Term.Screen`). Two directories compared
+  a terminal would show it (`ptytest.Term.Screen`). In git mode, the Git
+  submenu of the menu shows, compares and counts the commit that last changed
+  an entry, Esc going back from each to the commit picker, then the Git
+  submenu, then the menu, which leaves Edit out for files in git revisions.
+  Two directories compared
   without `-g` show files that a `.gitignore`, a repository's exclude file and
   the user's global one would hide in a work tree, as `git check-ignore`
   confirms when git is installed.
-- **Diff view:** opened from the tree, with the paths in the panels, binary
-  input, and a file on one side only.
+- **Diff view:** opened from the tree's menu, with the paths in the panels,
+  binary input, and a file on one side only.
 - **Inputs:** Child input encoding preserves explicit `cpio:`, `disk:`,
   `erofs:`, `fat:`, `iso:`, `tar:`, `uki:` and `zip:` sides, and a colon and a
   path after an archive, split at the last colon with a file before it, as one
@@ -127,15 +131,15 @@ waits for it.
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
   once, and no colour at all under `NO_COLOR`.
-- **Editing:** a fake editor script, run by the parent, that changes a file,
-  rewrites it by renaming a new file over it, and deletes it. The tree's marks
-  and counts and the diff view's contents follow, and a file deleted from the
-  diff view says so in its box. The popup shows both paths, opens the one
-  selected with Down and Enter, ignores other keys and closes on Esc and e. With
-  one editable side it lists that side alone, says why the other can't be
-  edited and ignores the other side's key. Directories, `/dev/null` and a
-  missing editor are refused with a reason in a red popup, which any key closes
-  without reaching the tree.
+- **Editing:** a fake editor script, run by the parent from Edit in the tree's
+  menu or e in the diff view, that changes a file, rewrites it by renaming a new
+  file over it, and deletes it. The tree's marks and counts and the diff view's
+  contents follow, and a file deleted from the diff view says so in its box. The
+  popup shows both paths, opens the one selected with Down and Enter, ignores
+  other keys and closes on Esc and e. With one editable side it lists that side
+  alone, says why the other can't be edited and ignores the other side's key.
+  The tree's menu leaves Edit out for a directory and when no editor is set.
+  Without an editor, e in the diff view says why in a red popup.
 - **Arguments:** usage errors, a missing terminal, `--help`, `-V` and
   `--version`, `-c` and `--compare` accepting the same attribute lists, help
   fitting 80 columns without wrapping as any name, and VISUAL or EDITOR
@@ -149,25 +153,25 @@ waits for it.
   with the null device. The null device itself is rejected as the input, as
   there would be nothing to show. A second path and the options for comparing
   and for git mode are rejected, and help leaves those options out.
-- **Other repositories:** another repository's revision opposite the work
-  tree, also with `GIT_DIR` set, which is ignored, two other repositories run
-  from a directory in none, relative to `-C`, and of different object formats,
-  and `git:` sides without `-g`, each with the header saying what each side is
-  and linking to it. A revision against a directory on disk, whose files have
-  the modes Git records for comparison, and the edit picker offers only the
-  directory side. A work tree against a directory, both on disk, compares no
-  times even when asked. Two work trees, the same index on both sides, also
-  through a symlink, a directory in no repository, a revision naming a file and
-  `-q` with a `git:` side are refused, and a `git:` side under `-g` fails with a
-  hint to drop the prefix.
+- **Other repositories:** another repository's revision opposite the work tree,
+  also with `GIT_DIR` set, which is ignored, two other repositories run from a
+  directory in none, relative to `-C`, and of different object formats, and
+  `git:` sides without `-g`, each with the header saying what each side is and
+  linking to it. A revision against a directory on disk, whose files have the
+  modes Git records for comparison, and the edit picker, from Edit in the menu,
+  offers only the directory side. A work tree against a directory, both on disk,
+  compares no times even when asked. Two work trees, the same index on both
+  sides, also through a symlink, a directory in no repository, a revision naming
+  a file and `-q` with a `git:` side are refused, and a `git:` side under `-g`
+  fails with a hint to drop the prefix.
 - **Tar archives:** The restricted child reads plain archives and archives
   compressed with gzip, xz, lzma, zstd and lz4. The tests compare an archive
-  with its source tree, another directory, another archive and a revision
-  using git modes. They also read an archive from `/dev/fd/3`. The panels
-  use recorded owner names and omit inode numbers. The edit picker offers
-  the eligible disk file, and rescanning uses the loaded archive even if
-  the file has since changed. Whole-second archive mtimes match the source
-  tree with `+mtime` and `-q`.
+  with its source tree, another directory, another archive and a revision using
+  git modes. They also read an archive from `/dev/fd/3`. The panels use recorded
+  owner names and omit inode numbers. The edit picker, from Edit in the menu,
+  offers the eligible disk file, and rescanning uses the loaded archive even if
+  the file has since changed. Whole-second archive mtimes match the source tree
+  with `+mtime` and `-q`.
 
   The loading box shows the current entry, entry count and bytes read while
   a pipe stalls, and Ctrl+c opens the quit prompt. It waits for a FIFO
@@ -206,9 +210,9 @@ waits for it.
   empty `cpio:` argument, invalid data, zero-byte input, a number past the
   last archive, a selection that isn't one, and an `@` after a tar archive.
 - **UKIs:** The tests compare a UKI with the files of its stub and sections,
-  initrds left packed, and with a UKI of another command line, and read one
-  from `/dev/fd/3`. `imaginate` tells a UKI by its start. Its gzipped initrd,
-  opened with `o`, or given after the image and a colon, compares with the
+  initrds left packed, and with a UKI of another command line, and read one from
+  `/dev/fd/3`. `imaginate` tells a UKI by its start. Its gzipped initrd, opened
+  with Open in the menu, or given after the image and a colon, compares with the
   directory it was made of. Tests reject an empty `uki:` argument, with an
   example of `.efi`, garbage, zero-byte input and a stub without a kernel.
 - **EROFS images:** The tests compare an image with the tree it was made of,
@@ -216,15 +220,15 @@ waits for it.
   `imaginate` tells them, in a tar archive after a colon, and read from
   `/dev/fd/3`. They need `mkfs.erofs` and are skipped without it.
 - **Disk images:** Tests compare MBR images with each other and with a
-  directory. They also cover detection by `imaginate` and reading an image
-  from `/dev/fd/3`. With `mkfs.erofs` installed, a test selects a partition
-  with a colon suffix and compares its EROFS image with the source tree.
-  Opening disk images from the tree with `o` shows partition types and panel
-  details. The partitions remain readable after the original image descriptors
-  close. Reopening a tar archive in a partition reads it again after an
-  in-place change to the disk image. Rescan tests cover a partition that moved
-  with its contents intact, a new partition in a previously empty table, and
-  a warning when a partition starts beyond the end of the image.
+  directory. They also cover detection by `imaginate` and reading an image from
+  `/dev/fd/3`. With `mkfs.erofs` installed, a test selects a partition with a
+  colon suffix and compares its EROFS image with the source tree. Opening disk
+  images from the tree's menu shows partition types and panel details. The
+  partitions remain readable after the original image descriptors close.
+  Reopening a tar archive in a partition reads it again after an in-place change
+  to the disk image. Rescan tests cover a partition that moved with its contents
+  intact, a new partition in a previously empty table, and a warning when a
+  partition starts beyond the end of the image.
 - **FAT file systems:** The tests compare an image with its source directory,
   including a long filename and two-second mtime precision. They also
   compare two FAT images with explicit prefixes and with `imaginate`, select
@@ -248,56 +252,60 @@ waits for it.
   archive before opening the second FIFO. Garbage, zero-byte files,
   `/dev/zero` and `-g` are rejected before the screen opens. Garbage from
   a pipe produces an error popup.
-- **Spectate:** The tests show a directory, a gzipped tar given with and
-  without `tar:`, and the same tar read from a pipe. Each is shown on its own
-  in a single box without marks, and the status bar counts the files with
-  their total size, the directories and the symlinks. Enter shows a file on
-  its own with its lines counted, and its Help leaves out the keys for
+- **Spectate:** The tests show a directory, a gzipped tar given with and without
+  `tar:`, and the same tar read from a pipe. Each is shown on its own in a
+  single box without marks, and the status bar counts the files with their total
+  size, the directories and the symlinks. The menu that Enter opens on a file
+  names its row of the diff view View and selects it. View shows the file on its
+  own with its lines counted, and the file view's Help leaves out the keys for
   comparing and the list of marks. In the tree, c and n do nothing, and Help
-  doesn't list them. Extraction offers the entry's own name as the
-  destination, and the session directory is named after the single side. A
-  text file, `/dev/null`, a second path and `-q` are rejected before the
-  screen opens.
-- **Opening:** `o` opens a gzipped tar archive inside a zip archive, read as
-  a stream, and then a zip archive inside it, read where it is stored, each
-  on the left alone opposite a directory, and Esc goes back from each. A file
-  that is no archive says so in a popup, and closing it shows the tree again.
-  In git mode, archives in two revisions open on both sides through the
-  popup, and a directory opens on one side, compared with the other side's
-  whole tree. A zip archive stopped while a file is read, which the zip
-  reader keeps as damaged, fails all the same, and its side's temporary file
-  is truncated back to what it held. One stopped while its first file is read
-  fails without going on to the second, and one read as a pipe, stopped once
-  it is copied, fails before any entry is read from the copy. /dev/null has a
-  temporary file for an archive opened in its place, as in a commit's trees,
-  and a side without one fails to open one instead of opening nothing. A
-  disk image in a zip archive, read whole, has its partitions read after
-  reading is canceled, as of the other side, as its root is kept.
+  doesn't list them. Extraction offers the entry's own name as the destination,
+  and the session directory is named after the single side. A text file,
+  `/dev/null`, a second path and `-q` are rejected before the screen opens.
+  View's key is v.
+- **Opening:** Open in the menu opens a gzipped tar archive inside a zip
+  archive, read as a stream, and then a zip archive inside it, read where it is
+  stored, each on the left alone opposite a directory, and Esc goes back from
+  each. The menu on a file that is no archive leaves Open out. In git mode,
+  archives in two revisions open on both sides through the popup, and a
+  directory opens on one side, compared with the other side's whole tree. A zip
+  archive stopped while a file is read, which the zip reader keeps as damaged,
+  fails all the same, and its side's temporary file is truncated back to what it
+  held. One stopped while its first file is read fails without going on to the
+  second, and one read as a pipe, stopped once it is copied, fails before any
+  entry is read from the copy. /dev/null has a temporary file for an archive
+  opened in its place, as in a commit's trees, and a side without one fails to
+  open one instead of opening nothing. A disk image in a zip archive, read
+  whole, has its partitions read after reading is canceled, as of the other
+  side, as its root is kept. The menu on an archive whose name doesn't tell what
+  it is, plain or gzipped, has Open selected, and the menu on a text file has
+  Diff selected. The child finds an archive by its first bytes, whether the file
+  is read at any offset or as a stream. It takes a text file and an empty one
+  for no archive, and gives the error of one that can't be read, one whose check
+  is stopped and an xz stream over the dictionary limit.
 - **Within archives:** a directory in a tar archive is compared with a
   directory in a gzipped tar archive inside a zip archive, given after colons,
   and the titles show them. As `imaginate`, without prefixes, that directory
   compares the same as its tree. A path naming nothing, or a file that is no
   archive, fails in the popup, and a missing archive before the screen opens.
-- **Extracting:** the Actions popup extracts both versions of a directory,
-  one from a tar archive and one from disk, using the proposed names and
-  preserving modes, times and a symlink. Extracting again prompts before
-  replacing either destination. A path outside the session directory
-  produces an error. In git mode, `x` extracts a directory from a revision,
-  and the comparison directory is named for the revisions. The status bar
-  says extraction is turned off by an empty `BINATE_EXTRACT_DIR`, or by an
-  empty `--extract-dir` that overrides the variable, and neither then writes
-  to `TMPDIR`. An unused session leaves no output. The summary lists an
-  unreadable file and its error.
+- **Extracting:** Extract in the menu extracts both versions of a directory, one
+  from a tar archive and one from disk, using the proposed names and preserving
+  modes, times and a symlink. Extracting again prompts before replacing either
+  destination. A path outside the session directory produces an error. In git
+  mode, Extract copies a directory from a revision, and the comparison directory
+  is named for the revisions. An empty `BINATE_EXTRACT_DIR`, or an empty
+  `--extract-dir` that overrides the variable, turns extraction off. The menu
+  then leaves Extract out, and neither writes to `TMPDIR`. An unused session
+  leaves no output. The summary lists an unreadable file and its error.
 - **Default extraction:** without `--extract-dir` or `BINATE_EXTRACT_DIR`, a
   session that extracts nothing leaves no session directory and prints no
   extraction path. An extracted file lands in a `binate-yymmdd.HHMMSS-XXXXXX`
   directory in `TMPDIR`. After restoring the terminal, binate prints the
-  directory's path with any line feed escaped. If `TMPDIR` is a file,
-  binate warns and starts with extraction off. Pressing `x` explains why.
-  With `TMPDIR` a subdirectory of the left input, two otherwise identical
-  trees still compare identical under the default comparison settings.
-  The session directory isn't shown, and extracting the subdirectory
-  leaves the session directory out.
+  directory's path with any line feed escaped. If `TMPDIR` is a file, binate
+  warns and starts with extraction off, and the menu leaves Extract out. With
+  `TMPDIR` a subdirectory of the left input, two otherwise identical trees still
+  compare identical under the default comparison settings. The session directory
+  isn't shown, and extracting the subdirectory leaves the session directory out.
 - **Extract directories:** side names use the last path component, encoding
   bytes with `=` and truncating between escapes. Tests cover cleaned archive
   selectors with literal colons, descriptor names such as `fd:N`, and
@@ -695,8 +703,31 @@ waits for it.
   directories and in diffs-only mode, and counted by status, those on neither
   side by status alone, and a one-sided file with entries below it as a file.
 - **app:** expanding the initial tree after the scan finishes, leaving
-  directories collapsed while loading and preserving later collapses. Enter on a
-  directory in the filter results reveals it without collapsing it. Edit tests
+  directories collapsed while loading and preserving later collapses. Right on
+  a directory in the filter results and l on a file both leave the filter and
+  show the entry in the tree. The menu that Enter opens lists only the rows
+  that apply, in its order, and selects Diff on a pair of files, Open on a
+  directory, on a directory opposite a file, which it reads, and on a
+  file whose first bytes a detector finds to be a tar archive, Edit when only
+  that applies, and no row on a file opposite a symlink without an editor. It
+  leaves Open out on a file that is no archive, Actions on a directory, and Edit
+  without an editor. Diff is offered on a pair of files and on a file opposite
+  a missing side, but not on an entry missing on both sides, as one shown only
+  for its git status. When no row applies, as on a pair of symlinks, no menu
+  opens and the status bar says so. With no row selected, Enter does nothing
+  until a key selects a row. j, PgDn and Home select the first row, as does gg
+  when the menu has no Git row. k, PgUp, End and G select the last row. A row's
+  key still runs it, and unbound keys do nothing. The Actions and
+  Git submenus list their rows sorted by key, Esc goes back from them to the
+  menu with its row kept, and going back from a commit shown opens the Git
+  submenu again. Git is shown while the commit is looked up, where a commit
+  action says so, and left out for an entry in no git commit and once the lookup
+  finds none. Shown on its own, the menu names its Diff row View. While the
+  files are read, the status bar says so if it takes a moment, and the keys
+  pressed are queued. Enter then d opens the diff view once reading ends. Esc
+  stops reading and drops the menu and the queued keys, and Ctrl+c does too as
+  it opens the quit prompt, where a queued x would have quit. Checksums run from
+  the Actions submenu. Edit tests
   cover the popup's selection and refreshing the tree's panels after editing in
   the diff view. Compare tests cover toggling attributes and contents at once,
   leaving quick mode for good, each row's letter selecting and toggling it but
@@ -711,8 +742,8 @@ waits for it.
   before the filter. In a tree shown on its own, c, *, n, N and Shift+Down do
   nothing, and neither does Tab in the filter bar. When something can't be
   opened, read or edited there, the message talks about the entry rather than
-  the left side. The same goes for a commit action on an entry without a
-  commit. An editable file is opened in the editor without the popup. Outside
+  the left side. An editable file is opened in the editor without the
+  popup. Outside
   a search, n and N jump between differences, as Shift+Down and Shift+Up always
   do. Other key tests cover the quit prompt's buttons, Ctrl+c quitting at once
   on a terminal too small for it, gg and G, Help navigation and closing without
@@ -729,10 +760,28 @@ waits for it.
   selection moves with j and G, other keys are ignored, and Esc closes the
   popup. The Open and Extract popups' own keys o and x choose both sides, and e
   closes the Edit popup.
-  In a popup listing actions, a row's key chooses the row at once, even g,
+  In a menu, a row's key chooses the row at once, even g,
   which would otherwise wait for a second g. Without a row on g, gg selects
   the first row. Enter chooses the selected row, a key with Alt or without a
   row does nothing, and Esc is passed to the caller.
+  The menu is titled with the entry's path, also of an entry in a directory, and
+  marks Git and Actions as opening submenus. Shown on its own, View has the key
+  v, which opens it while d does nothing.
+  A row chosen once a recheck hid the entry, as Diff with another file selected
+  instead or Actions with its directory, does nothing but close the menu and say
+  so, as does a row that no longer applies. A file whose start the detector
+  can't tell keeps Open, with Diff selected. Open on an archive opposite a file
+  that is no archive selects the archive's side in the popup asking which sides
+  to open, and both sides when both are archives. A directory opposite a file
+  that is no archive, or whose start the detector can't tell, has the directory
+  selected there, and a directory opposite an archive both sides. When a recheck
+  turns that file into a directory, while the menu is open or while the file is
+  still read, both sides are selected. When it turns an archive opposite a plain
+  file into a directory, the directory alone is selected.
+  The popups asking which sides to open or to extract close the same way once
+  a recheck hid their entry and its directory is selected instead.
+  Edit offers the entry the menu was opened on, even when a recheck hides it
+  between choosing Edit and starting the editor.
   Attribute tests cover ignoring owners and times beside git and omitting
   modes or owners absent from an archive.
 
@@ -744,14 +793,14 @@ waits for it.
   error. If the terminal is already too small or shrinks below the minimum,
   the loop ends immediately.
 
-  Opening tests cover o on directories on both sides, the popup opening both
-  with o or Enter, or either side with h or Right, closing with Esc, and Esc
-  going back. Directories of different names open one after the other on each
-  side. o says why symlinks don't open, and why a file can't be read as an
-  archive without a reader. An archive opened shows the read screen, then the
-  tree, with a popup of what reading it left out, and opens at once when opened
-  again, the popup shown again, unless its file changed. An archive opened
-  opposite a side compared as git has git's modes in a copy, the one kept
+  Opening tests cover Open in the menu on directories on both sides, the popup
+  opening both with o or Enter, or either side with h or Right, closing with
+  Esc, and Esc going back. Directories of different names open one after the
+  other on each side. Open says why a file can't be read as an archive when the
+  app has no reader for archives. An archive opened shows the read screen,
+  then the tree, with a popup of what reading it left out, and opens at once
+  when opened again, the popup shown again, unless its file changed. An archive
+  opened opposite a side compared as git has git's modes in a copy, the one kept
   keeping its own. Canceled with Esc, or failing, once the popup is closed, it
   goes back to the tree without quitting, and is read again next time. The files
   of both sides opened are closed once read, that of the right too when reading
@@ -835,11 +884,20 @@ waits for it.
   left out when a size isn't known, as in a git revision. The filter's label
   names no mode. Help leaves out the keys for comparing and the list of
   marks, and every Help text that spectate replaces must still match a row.
-  The Actions popup's rows draw their names in bold with the letter of their
-  key highlighted, underlined without colour, and a name lacking its key
-  followed by it in parentheses. Their texts are lined up after the names, and
-  dimmed except on the selected row. An unavailable row is dimmed whole, also
-  without colour.
+  A preview with more changes than it shows ends in a note that Enter and d
+  show all, shortened in narrower panes. A menu opens with no row selected,
+  drawn without a selection, where moving down selects the first row and
+  moving up the last, or with the row given selected. On a terminal of five or
+  six rows, such a menu still shows its only row, unselected. The preview's
+  note names v instead of d for a side shown on its own. A menu's rows draw
+  their names in bold with the letter of their key highlighted, underlined
+  without colour, a name lacking its key followed by it in parentheses, and
+  their texts dimmed or plain. Rows that open a submenu have › after their
+  names, and a rule above them only when other rows come before, which the
+  selection moves across.
+  A long title path is shortened in the middle to the width the rows need.
+  The texts are plain only on the selected row, also without colour.
+  A row to select that isn't there, as in a menu with no rows, selects none.
 - **colors:** `BINATE_COLORS` with every key, 256-colour and truecolour values,
   unknown keys, values with other characters, empty values, and `NO_COLOR`.
 - **landlock:** each test process applies a policy and tries one operation.
@@ -871,16 +929,16 @@ waits for it.
   destination and removes partial output and newly created parent directories.
   A duplicate name produces one error naming the failing entry. Timestamps
   in 1600 and 2300 are preserved on file systems that support them.
-- **app extracting:** the Extract box prompts for a destination, shows
-  progress while a read waits, and shows a summary until a key closes it.
-  Long paths and names wrap. Esc cancels extraction and removes its output.
-  Cancelling during the right side also removes the left side's output and
-  prunes newly created parent directories. The box rejects destinations that
-  coincide or contain one another. A write failure on the right leaves the
-  completed left side in place and shows its destination. On exit, the app
-  waits for cancellation and cleanup. The app skips a source inside the
-  session directory, or explains why extraction is unavailable when there
-  is no other side. Accepting the proposed name preserves invalid UTF-8
+- **app extracting:** Extract in the menu opens the Extract box, which prompts
+  for a destination, shows progress while a read waits, and shows a summary
+  until a key closes it. Long paths and names wrap. Esc cancels extraction and
+  removes its output. Cancelling during the right side also removes the left
+  side's output and prunes newly created parent directories. The box rejects
+  destinations that coincide or contain one another. A write failure on the
+  right leaves the completed left side in place and shows its destination. On
+  exit, the app waits for cancellation and cleanup. The app skips a source
+  inside the session directory, and the menu leaves Extract out when there is
+  no other side. Accepting the proposed name preserves invalid UTF-8
   bytes in a filename.
 - **seccomp:** the filter, in a re-executed test process that installs it,
   refusing TIOCSTI and TIOCLINUX, also with bits set above the request's 32 and

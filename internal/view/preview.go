@@ -69,13 +69,14 @@ func (v *DiffView) drawPreview(s *term.Screen, p Panes, y, h int) {
 // moreChanges returns the note for changes left out of a preview, in a
 // pane w columns wide: shorter if the full text doesn't fit. When single
 // is set, the note talks about more lines of the file instead of more
-// changes.
+// changes, and names v, the key of the menu's View, instead of d, that of
+// Diff.
 func moreChanges(w int, single bool) string {
-	more := "··· more changes, Enter shows all ···"
+	more, short := "··· more changes, Enter d shows all ···", "··· Enter d shows all ···"
 	if single {
-		more = "··· more lines, Enter shows all ···"
+		more, short = "··· more lines, Enter v shows all ···", "··· Enter v shows all ···"
 	}
-	for _, text := range []string{more, "··· Enter shows all ···"} {
+	for _, text := range []string{more, short} {
 		if len([]rune(text)) <= w {
 			return text
 		}

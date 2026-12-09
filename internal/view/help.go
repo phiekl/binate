@@ -5,6 +5,7 @@
 package view
 
 import (
+	"slices"
 	"strings"
 
 	"pxy.se/go/binate/internal/colors"
@@ -26,6 +27,9 @@ type HelpLine struct {
 	// or in the plain style while the row is selected, lined up after the
 	// longest name in Lines.
 	Name string
+	// Submenu marks a menu's choice that opens a submenu, with › after its
+	// name.
+	Submenu bool
 	// Hot, if not 0, is the position in Text, or in Name for a menu's
 	// choice, plus one, of a letter that is a key for the row, highlighted
 	// as the quit prompt's x.
@@ -56,7 +60,7 @@ var TreeHelp = []HelpLine{
 	key("move up a screen", "Ctrl+b", "PgUp"),
 	key("move to the first row", "gg", "Home"),
 	key("move to the last row", "G", "End"),
-	key("expand a directory", "l", "Right"),
+	key("expand a directory, or show a filter result in the tree", "l", "Right"),
 	key("expand the directory's whole tree", "L", "Shift+Right"),
 	key("collapse, or move to the parent", "h", "Left"),
 	key("collapse the directory's whole tree", "H", "Shift+Left"),
@@ -65,9 +69,7 @@ var TreeHelp = []HelpLine{
 	key("show or hide identical entries, in a filter too", "*"),
 	key("next difference", "n", "Shift+Down"),
 	key("previous difference", "N", "Shift+Up"),
-	key("compare the files, or expand a directory", "Enter"),
-	key("open a directory or an archive as a comparison of its own", "o"),
-	key("extract the entry into the extract directory", "x"),
+	key("open the entry's menu, to compare, open, extract and more", "Enter"),
 	key("filter by name (switch mode with Tab)", "F"),
 	key("search the names", "/"),
 	key("switch between regex and literal text in the bar", "Ctrl+r"),
@@ -75,9 +77,7 @@ var TreeHelp = []HelpLine{
 	key("next match while searching", "n"),
 	key("previous match while searching", "N"),
 	key(treeEsc, "Esc"),
-	key("edit the entry in $VISUAL or $EDITOR", "e"),
 	key("choose what to compare", "c"),
-	key("run an action on the entry, as a checksum or showing its commit", "a"),
 	key("rescan", "r"),
 	key("exit binate", "Ctrl+c"),
 	{},
@@ -200,11 +200,10 @@ var diffHelp = []HelpLine{
 var (
 	singleTree = map[string]string{
 		"show or hide identical entries, in a filter too": "",
-		"next difference":                                           "",
-		"previous difference":                                       "",
-		"choose what to compare":                                    "",
-		"compare the files, or expand a directory":                  "show the file, or expand a directory",
-		"open a directory or an archive as a comparison of its own": "open a directory or an archive in a view of its own",
+		"next difference":        "",
+		"previous difference":    "",
+		"choose what to compare": "",
+		"open the entry's menu, to compare, open, extract and more": "open the entry's menu, to view, open, extract and more",
 		"filter by name (switch mode with Tab)":                     "filter by name",
 	}
 	singleDiff = map[string]string{
@@ -254,8 +253,9 @@ func (l HelpLine) selectable() bool { return len(l.Keys) > 0 || l.Name != "" }
 type Help struct {
 	Lines  []HelpLine
 	Offset int
-	// Selected is the index of the selected row in Lines, a row with keys.
-	// Selecting only changes how the row is drawn.
+	// Selected is the index of the selected row in Lines, a row with keys,
+	// or NoSelection when no row is selected, as in a menu without a
+	// default row. Selecting only changes how the row is drawn.
 	Selected int
 	// PendingG is set after g, which goes to the start if repeated.
 	PendingG bool
@@ -272,6 +272,9 @@ func (h *Help) box(s *term.Screen) (x, y, w, bh, inner int) {
 	text, names := h.textColumn(), h.nameColumn()
 	for _, l := range h.Lines {
 		switch {
+		case l.Path != nil && !l.selectable():
+			// A title naming a path, as the menu's, doesn't widen the box,
+			// and is shortened in the middle to fit what the rows need.
 		case l.Name != "":
 			w = max(w, names+l.width()+6)
 		case len(l.Keys) > 0:
@@ -325,13 +328,19 @@ func (h *Help) textColumn() int {
 }
 
 // nameColumn returns where the text of a menu's choice starts, from the
-// start of the row. It follows the longest name.
+// start of the row. It follows the longest name, and the column of the
+// mark of a choice that opens a submenu if there is one.
 func (h *Help) nameColumn() int {
-	names := 0
+	names, marks := 0, false
 	for _, l := range h.Lines {
 		if l.Name != "" {
 			names = max(names, len([]rune(l.Name)))
+			marks = marks || l.Submenu
 		}
+	}
+	if marks {
+		// A space and the mark.
+		names += 2
 	}
 	return names + 2
 }
@@ -350,9 +359,17 @@ func (h *Help) snap(i, dir int) int {
 	return 0
 }
 
+// NoSelection is Help's Selected when no row is selected.
+const NoSelection = -1
+
 // Move moves the selection by delta rows, skipping headings and blank
-// rows, and scrolls to keep it shown.
+// rows, and scrolls to keep it shown. When no row is selected, moving down
+// selects the first row and moving up selects the last.
 func (h *Help) Move(s *term.Screen, delta int) {
+	if h.Selected == NoSelection {
+		h.MoveTo(s, delta > 0)
+		return
+	}
 	dir := 1
 	if delta < 0 {
 		dir = -1
@@ -377,25 +394,33 @@ func (h *Help) MoveTo(s *term.Screen, top bool) {
 
 // follow scrolls to keep the selected row shown on s, and the title of
 // its section when it is the section's first row; without a screen yet,
-// Draw does.
+// Draw does. When no row is selected, it keeps the first row that can be
+// shown in the same way, without selecting it, for a short box to show a
+// choice rather than only the title above it.
 func (h *Help) follow(s *term.Screen) {
 	if s == nil {
 		return
 	}
+	sel := h.Selected
+	if sel == NoSelection {
+		if sel = slices.IndexFunc(h.Lines, HelpLine.selectable); sel < 0 {
+			return
+		}
+	}
 	_, _, _, _, inner := h.box(s)
 	h.Offset = max(0, min(h.Offset, len(h.Lines)-inner))
-	if h.Selected < h.Offset {
-		h.Offset = h.Selected
+	if sel < h.Offset {
+		h.Offset = sel
 	}
-	top := h.Selected
+	top := sel
 	for top > 0 && !h.Lines[top-1].selectable() {
 		top--
 	}
-	if top < h.Offset && h.Selected-top < inner {
+	if top < h.Offset && sel-top < inner {
 		h.Offset = top
 	}
-	if h.Selected >= h.Offset+inner {
-		h.Offset = h.Selected - inner + 1
+	if sel >= h.Offset+inner {
+		h.Offset = sel - inner + 1
 	}
 }
 
@@ -404,7 +429,9 @@ func (h *Help) follow(s *term.Screen) {
 func (h *Help) Draw(s *term.Screen, st colors.Styles) {
 	x, y, w, bh, inner := h.box(s)
 	Panel(s, st.Accent, x, y, w, bh)
-	h.Selected = h.snap(h.Selected, 1)
+	if h.Selected != NoSelection {
+		h.Selected = h.snap(h.Selected, 1)
+	}
 	h.follow(s)
 	// The keys in bold in their columns and the text, separated by rules,
 	// or by spaces if Plain; titles in bold between horizontal lines, which
@@ -455,6 +482,13 @@ func (h *Help) Draw(s *term.Screen, st colors.Styles) {
 			continue
 		}
 		if !l.selectable() {
+			if l.Path != nil {
+				// A title naming a path, as the menu's of an entry.
+				if pw := right - left; pw > 0 {
+					s.Text(left, row, pw, ShortenMiddle(l.Path, pw), bold, rowEscape(st.Escape, bold))
+				}
+				continue
+			}
 			if l.Dim {
 				// A note, as why a side isn't offered.
 				label(0, row, l.Text, style.With(term.Dim))
@@ -515,14 +549,11 @@ func (h *Help) Draw(s *term.Screen, st colors.Styles) {
 }
 
 // drawChoice draws the menu's choice l at row, between the columns left
-// and right, in style. The name is bold with its key highlighted, and the
-// text follows dimmed, for the names to stand out. On the selected row the
-// text is drawn in the plain style instead, to stay easy to read. An
-// unavailable choice is dimmed whole, its name too.
+// and right, in style. The name is bold with its key highlighted, a choice
+// that opens a submenu has › after its name, and the text follows dimmed,
+// for the names to stand out. On the selected row the text is drawn in
+// the plain style instead, to stay easy to read.
 func (h *Help) drawChoice(s *term.Screen, st colors.Styles, l HelpLine, left, right, row int, style term.Style, selected bool) {
-	if l.Dim {
-		style = style.With(term.Dim)
-	}
 	textStyle := style
 	if !selected {
 		textStyle = style.With(term.Dim)
@@ -537,7 +568,12 @@ func (h *Help) drawChoice(s *term.Screen, st colors.Styles, l HelpLine, left, ri
 	if name := []rune(l.Name); l.Hot > 0 && l.Hot <= len(name) && l.Hot-1 < right-left {
 		s.Set(left+l.Hot-1, row, name[l.Hot-1], 1, bold.On(st.QuitKey))
 	}
-	label(h.nameColumn(), l.Text, textStyle)
+	text := h.nameColumn()
+	if l.Submenu {
+		// The mark is two spaces before the text.
+		label(text-3, "›", bold)
+	}
+	label(text, l.Text, textStyle)
 }
 
 // drawLine draws the horizontal line at index i of Lines, at row, joining

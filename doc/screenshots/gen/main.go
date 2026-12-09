@@ -127,7 +127,7 @@ func generate(binate, linux, out string) error {
 			step{keys: "N", hold: 1600 * time.Millisecond, expect: []string{"etc/ssh/ssh_host_ed25519.key", owner}},
 			step{keys: "N", hold: 1600 * time.Millisecond, expect: []string{"etc/ssh/moduli", owner}},
 		),
-		rootfs("diff.png", toSshdConfig+"\r",
+		rootfs("diff.png", toSshdConfig+"\rd",
 			step{expect: []string{"(viewing) rootfs.1.tar:etc/ssh/sshd_config", "PasswordAuthentication", owner}},
 		),
 		rootfs("filter.gif", "F"+stockholm+"\r", filter...),
@@ -138,15 +138,15 @@ func generate(binate, linux, out string) error {
 			setup: "/^aes-spe-glue\r\x1b" + strings.Repeat("j", 10) + strings.Repeat("k", 11) + "j",
 			steps: []step{
 				{hold: 3 * time.Second, expect: []string{"v7.1:arch/powerpc/crypto/aes-spe-glue.c", "committed"}},
-				{keys: "a", hold: 1500 * time.Millisecond, expect: []string{"Commit message"}},
+				{keys: "\rg", hold: 1500 * time.Millisecond, expect: []string{"Show commit message"}},
 				{keys: "m", hold: 1400 * time.Millisecond, expect: []string{"Select side's commit to show"}},
 				{keys: "l", hold: 4 * time.Second, expect: []string{"Author:", "Replace min_t()"}},
-				// Esc returns to the side picker, then to Actions.
-				{keys: "\x1b\x1b", hold: 800 * time.Millisecond, expect: []string{"Commit stat"}},
+				// Esc returns to the side picker, then to the Git submenu.
+				{keys: "\x1b\x1b", hold: 800 * time.Millisecond, expect: []string{"List changed files"}},
 				{keys: "sl", hold: 3300 * time.Millisecond, expect: []string{"1 file changed, 5 insertions(+), 4 deletions(-)"}},
-				{keys: "\x1b\x1b", hold: 800 * time.Millisecond, expect: []string{"Commit diff"}},
+				{keys: "\x1b\x1b", hold: 800 * time.Millisecond, expect: []string{"Compare trees before and after commit"}},
 				{keys: "dl", hold: 3300 * time.Millisecond, expect: []string{"b2b24a9", "aes-spe-glue.c", "items total", "#include <linux/minmax.h>"}},
-				{keys: "\rw", hold: 4300 * time.Millisecond, expect: []string{"min_t(unsigned int", "min(nbytes, MAX_BYTES)"}},
+				{keys: "\rdw", hold: 4300 * time.Millisecond, expect: []string{"min_t(unsigned int", "min(nbytes, MAX_BYTES)"}},
 			},
 		},
 		{
@@ -157,13 +157,13 @@ func generate(binate, linux, out string) error {
 			setup: "*",
 			steps: []step{
 				{hold: 2700 * time.Millisecond, expect: []string{"p1  EFI System", "p2  Linux root (x86-64)"}},
-				{keys: "o", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
+				{keys: "\ro", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
 				{keys: "ojj", hold: 2500 * time.Millisecond, expect: []string{"boot-1.img:p1", "EFI/Linux/demo.efi"}},
-				{keys: "o", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
+				{keys: "\ro", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
 				{keys: "o*jj", hold: 2700 * time.Millisecond, expect: []string{"stub", "demo.efi:02.initrd"}},
-				{keys: "o", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
+				{keys: "\ro", hold: 900 * time.Millisecond, expect: []string{"Select sides to open"}},
 				{keys: "oj", hold: 3 * time.Second, expect: []string{"etc/initrd-release", "0:0"}},
-				{keys: "\r", hold: 3500 * time.Millisecond, expect: []string{"VERSION_ID=1", "VERSION_ID=2"}},
+				{keys: "\rd", hold: 3500 * time.Millisecond, expect: []string{"VERSION_ID=1", "VERSION_ID=2"}},
 			},
 		},
 	}

@@ -21,10 +21,11 @@ Use **-g** or the **agitate** symlink to compare git revisions or a revision
 with the work tree. The **imaginate** symlink detects archive formats
 automatically, and the **spectate** symlink shows a single input on its own
 instead of comparing two. Extraction writes to a new directory for each
-session. **e** opens eligible files in your editor. Scanning, comparing and
-drawing run in a child process. Where available, Landlock restricts the
-child's writes to the session directory and prevents it from running programs,
-within the kernel's limits.
+session. Press **Enter** to see the actions available for the selected entry,
+including **Edit** for editable files. Scanning, comparing and drawing run in
+a child process. Where available, Landlock restricts the child's writes to the
+session directory and prevents it from running programs, within the kernel's
+limits.
 
 Without **-g**, either input can be a directory, **/dev/null** for an empty
 tree, or one of the following.
@@ -39,11 +40,11 @@ tree, or one of the following.
   For example, **@1** selects the second archive, **@0,2** selects the first
   and third, and **@2-** selects the third and all later archives.
 - **uki:**_file_ selects a unified kernel image, by its stub and sections, with
-  its initrds left packed, which **o** opens.
+  its initrds left packed, which **Open** in the menu opens.
 - **erofs:**_file_ selects an EROFS image, as Linux mounts it.
 - **disk:**_file_ lists the partitions of a disk image with a GPT or MBR.
-  Press **o** on a partition to open the archive, EROFS image, FAT file
-  system or ISO 9660 image it contains.
+  Choose **Open** in a partition's menu to open the archive, EROFS image, FAT
+  file system or ISO 9660 image it contains.
 - **fat:**_file_ selects a FAT12, FAT16 or FAT32 image, such as a copy of an
   ESP (EFI system partition).
 - **iso:**_file_ selects an ISO 9660 image with Rock Ridge or Joliet names
@@ -92,12 +93,11 @@ See [**binate-manual**(7)](manual.md) for the full reference.
   repository, as **git diff --cached** does.
 - **-C**, **--directory** *directory*: With **-g**, find the repository from
   *directory*, as **git -C** does.
-- **-X**, **--extract-dir** *directory*: Extract with **x** or from the
-  Actions popup into a subdirectory of *directory*, named using the sides and
-  the start time, instead of a new directory
-  **binate-**_yymmdd_**.**_HHMMSS_**-**_XXXXXX_ in **TMPDIR**. The path of a
-  session directory holding extractions is printed on exit. Pass an empty
-  value to disable extraction.
+- **-X**, **--extract-dir** *directory*: Extract with **Extract** in the menu
+  into a subdirectory of *directory*, named using the sides and the start time,
+  instead of a new directory **binate-**_yymmdd_**.**_HHMMSS_**-**_XXXXXX_ in
+  **TMPDIR**. The path of a session directory holding extractions is printed on
+  exit. Pass an empty value to disable extraction.
 - **-h**, **--help**: Show the options and exit.
 - **-v**, **--verbose**: Write debug messages to stderr, including the Landlock
   ABI in effect. Repeat for more.
@@ -129,7 +129,8 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 
 - **j**: Move down.
 - **k**: Move up.
-- **l**: Expand a directory.
+- **l**: Expand the selected directory. On a filter result, leave the filter
+  and show the entry in the tree.
 - **h**: Collapse a directory, or go to the parent.
 - **L**: Expand a directory and everything below it.
 - **H**: Collapse a directory and everything below it.
@@ -139,17 +140,17 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **N**: Go to the previous difference.
 - **\***: Show or hide identical entries; while a filter is applied, switch it
   between all and diffs-only mode.
-- **Enter**: Open a pair of files in the diff view.
-- **o**: Open the selected directory or archive as a comparison of its own, on
-  either side or both. **Esc** goes back.
-- **x**: Extract the selected entry into the extract directory.
+- **Enter**: Open the menu of actions available for the selected entry. Use
+  **d** for Diff, **e** for Edit, **o** to open a directory or archive as a
+  comparison of its own, and **x** to extract the entry. **g** opens the Git
+  submenu for commit actions when available, including with **git:** inputs.
+  **a** opens the Actions submenu for checksums. In **spectate**, **v** opens
+  View. A directory or an archive selects Open by default. The menu can open
+  with no row selected. **Esc** goes back from a submenu or closes the menu.
 - **F**: Filter by name.
 - **/**: Search names.
 - **c**: Choose what to compare.
-- **a**: Open the Actions popup to compute a checksum, extract an entry or,
-  in git mode, inspect the commit that last changed the entry.
 - **r**: Scan again.
-- **e**: Edit the selected file.
 - **Esc**: Close an action's result, end a search, clear a filter, or leave a
   commit's trees or a comparison opened.
 
@@ -175,7 +176,8 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
   style of **LS_COLORS**, such as **changed=33:select=48;5;238**.
 - **NO_COLOR**: If set and not empty, turns colour off.
 - **COLORTERM**, **TERM**: Whether to use truecolour backgrounds.
-- **VISUAL**, **EDITOR**: The editor **e** runs.
+- **VISUAL**, **EDITOR**: The editor that **Edit** and the diff view's **e**
+  run.
 - **BINATE_EXTRACT_DIR**: Directory to extract into instead of a new
   directory in **TMPDIR**. An empty value disables extraction.
   **--extract-dir** overrides this variable, including when passed an empty

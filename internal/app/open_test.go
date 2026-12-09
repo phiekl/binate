@@ -72,6 +72,7 @@ func TestOpenDirectories(t *testing.T) {
 	ts.Key(term.Rune('*'))
 
 	selectPath(t, ts, "a")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	if ts.entry.opener == nil || ts.entry.opener.Lines[0].Text != view.OpenTitle || ts.entry.opener.Side() != view.BothSides {
 		t.Fatalf("o on two directories: popup %+v", ts.entry.opener)
@@ -100,6 +101,7 @@ func TestOpenDirectories(t *testing.T) {
 		{term.Key{Code: term.KeyRight}, [2]string{left, filepath.Join(right, "a")}},
 		{term.Key{Code: term.KeyEnter}, [2]string{filepath.Join(left, "a"), filepath.Join(right, "a")}},
 	} {
+		ts.Key(term.Key{Code: term.KeyEnter})
 		ts.Key(term.Rune('o'))
 		ts.Key(tc.key)
 		if got := rootPaths(mainTree(t, a)); got != tc.want {
@@ -107,6 +109,7 @@ func TestOpenDirectories(t *testing.T) {
 		}
 		a.Main = ts
 	}
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Key{Code: term.KeyEsc})
 	if ts.entry.opener != nil || a.Main != Screen(ts) {
@@ -116,6 +119,7 @@ func TestOpenDirectories(t *testing.T) {
 	// Directories of different names, each on one side, are opened one
 	// after the other, without the popup.
 	selectPath(t, ts, "rel-1")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	first := mainTree(t, a)
 	if got, want := rootPaths(first), [2]string{filepath.Join(left, "rel-1"), right}; got != want || ts.entry.opener != nil {
@@ -123,6 +127,7 @@ func TestOpenDirectories(t *testing.T) {
 	}
 	first.Key(term.Rune('*'))
 	selectPath(t, first, "rel-2")
+	first.Key(term.Key{Code: term.KeyEnter})
 	first.Key(term.Rune('o'))
 	second := mainTree(t, a)
 	if got, want := rootPaths(second), [2]string{filepath.Join(left, "rel-1"), filepath.Join(right, "rel-2")}; got != want {
@@ -150,11 +155,13 @@ func TestOpenedEdits(t *testing.T) {
 	ts := openTree(t, a, source.Disk(left), source.Disk(right))
 	ts.Key(term.Rune('*'))
 	selectPath(t, ts, "a")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Rune('o'))
 	first := mainTree(t, a)
 	first.Key(term.Rune('*'))
 	selectPath(t, first, "b")
+	first.Key(term.Key{Code: term.KeyEnter})
 	first.Key(term.Rune('o'))
 	first.Key(term.Rune('o'))
 	second := mainTree(t, a)
@@ -199,6 +206,7 @@ func TestOpenedEdits(t *testing.T) {
 	// was opened, and only there, not on the right too.
 	a.Main = ts
 	selectPath(t, ts, "a")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Rune('h'))
 	leftOnly := mainTree(t, a)
@@ -245,6 +253,7 @@ func TestOpenComparesNothing(t *testing.T) {
 		}
 		ts.Key(term.Rune('*'))
 		selectPath(t, ts, "a")
+		ts.Key(term.Key{Code: term.KeyEnter})
 		ts.Key(term.Rune('o'))
 		ts.Key(term.Rune('o'))
 		if got := mainTree(t, a).opts.Compare; got != scan.None {
@@ -268,6 +277,7 @@ func TestOpenComparesNothing(t *testing.T) {
 	}
 	ts.Key(term.Rune('*'))
 	selectPath(t, ts, "arc")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Rune('o'))
 	r, ok := a.Main.(*ReadScreen)
@@ -308,6 +318,7 @@ func TestOpenKeepsAsked(t *testing.T) {
 	}
 	ts.Key(term.Rune('*'))
 	selectPath(t, ts, "arc")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Rune('o'))
 	r, ok := a.Main.(*ReadScreen)
@@ -344,6 +355,7 @@ func TestEditedSameFile(t *testing.T) {
 			}
 		}
 		selectPath(t, ts, "a")
+		ts.Key(term.Key{Code: term.KeyEnter})
 		ts.Key(term.Rune('o'))
 		ts.Key(term.Rune('h'))
 		opened := mainTree(t, a)
@@ -366,27 +378,16 @@ func TestEditedSameFile(t *testing.T) {
 	}
 }
 
-// TestOpenRefusals checks that o says why the selected entry doesn't
-// open: neither side is a directory or a file, or the file can't be read
-// as an archive here.
+// TestOpenRefusals checks that Open in the menu says why a file can't be
+// read as an archive here.
 func TestOpenRefusals(t *testing.T) {
 	left := writeTestFiles(t, map[string]string{"f": "1"})
 	right := writeTestFiles(t, map[string]string{"f": "1"})
-	for _, root := range []string{left, right} {
-		if err := os.Symlink("target", filepath.Join(root, "link")); err != nil {
-			t.Fatal(err)
-		}
-	}
 	a := testApp(80, 24)
 	ts := openTree(t, a, source.Disk(left), source.Disk(right))
 	ts.Key(term.Rune('*'))
-	selectPath(t, ts, "link")
-	ts.Key(term.Rune('o'))
-	if a.errTitle != unableToOpenSides || !slices.Equal(a.errTexts, []string{"Only directories and archives can be opened (both sides are symlinks)."}) {
-		t.Errorf("o on symlinks: popup %q %q", a.errTitle, a.errTexts)
-	}
-	a.key(term.Rune('x'))
 	selectPath(t, ts, "f")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Rune('l'))
 	if a.errTitle != "Unable to open the right side" || !slices.Equal(a.errTexts, []string{"Archives can't be opened here."}) || a.Main != Screen(ts) {
@@ -430,6 +431,7 @@ func TestOpenArchives(t *testing.T) {
 	open := func() {
 		t.Helper()
 		selectPath(t, ts, "arc")
+		ts.Key(term.Key{Code: term.KeyEnter})
 		ts.Key(term.Rune('o'))
 	}
 	read := func() *ReadScreen {
@@ -669,6 +671,7 @@ func TestOpenArchivesClosed(t *testing.T) {
 		return nil, errors.New("broken")
 	}
 	selectPath(t, ts, "arc")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Rune('o'))
 	r, ok := a.Main.(*ReadScreen)

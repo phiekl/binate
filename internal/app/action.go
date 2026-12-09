@@ -5,7 +5,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"sync"
@@ -18,14 +17,15 @@ import (
 )
 
 // action is something done to the selected entry, chosen in the Actions
-// popup, whose result on each side is shown in place of the preview.
+// submenu of the entry's menu, whose result on each side is shown in
+// place of the preview.
 //
 // To add one, define it in a file of its own, as sha256.go does, and add
 // it to actions. This file runs actions and shows their results; an action
 // only says what it accepts and computes one side's result.
 type action struct {
-	// key runs the action from the popup; name names it there and over
-	// its result, and what says what it does.
+	// key is the key that runs the action from the submenu. name names
+	// the action there and above its result, and what says what it does.
 	key  rune
 	name string
 	what string
@@ -70,7 +70,7 @@ func (s *sideRun) Read(f source.File) {
 	}
 }
 
-// actions are the actions, in the popup's order.
+// actions are the actions, sorted by key as the submenu lists them.
 var actions = []action{
 	sha256Action,
 	sha384Action,
@@ -188,66 +188,6 @@ func (e *entryActions) actionRunning() bool {
 	e.action.mu.Lock()
 	defer e.action.mu.Unlock()
 	return e.action.running > 0
-}
-
-// openActions opens the Actions popup for the selected entry. The scan's
-// lock must be held.
-func (e *entryActions) openActions() {
-	t := e.tree
-	n := e.entry()
-	rows := make([]view.ActionRow, len(actions))
-	for i := range actions {
-		a := &actions[i]
-		rows[i] = view.ActionRow{Key: a.key, Name: a.name, What: a.what, Why: a.why(n, t.single)}
-		if t.single {
-			rows[i].What = a.whatOne
-		}
-	}
-	// Extracting follows, and in git mode, the commit actions.
-	row := extractRow
-	row.Why = t.whyNotExtract(n)
-	rows = append(rows, row)
-	if hasCommits(t.roots[0], t.roots[1]) {
-		var ckey changeKey
-		if n != nil {
-			ckey = t.changeKey(n)
-		}
-		rows = append(rows, commitRows(ckey, t.single)...)
-	}
-	e.actions = view.NewActionPopup(rows)
-}
-
-// actionKey handles a key in the Actions popup, as actionPopupKey says.
-// It closes the popup on Esc or once a row is chosen, and runs the chosen
-// row. The scan's lock must be held.
-func (e *entryActions) actionKey(k term.Key) {
-	p := e.actions
-	row, esc := actionPopupKey(p, e.last, k)
-	if esc || row >= 0 {
-		e.actions = nil
-	}
-	if row < 0 {
-		return
-	}
-	n := e.entry()
-	if row == len(actions) {
-		e.startExtract(n)
-		return
-	}
-	if i := row - len(actions) - 1; i >= 0 {
-		if why := p.Rows[row].Why; why != "" || n == nil {
-			*e.message = cmp.Or(why, "nothing is selected")
-			return
-		}
-		e.startCommit(commitActions[i], n, func() { e.actions = p })
-		return
-	}
-	a := &actions[row]
-	if why := a.why(n, e.tree.single); why != "" {
-		*e.message = why
-		return
-	}
-	e.runAction(a, n)
 }
 
 // actionPopupKey handles the key k in p, a popup listing actions to

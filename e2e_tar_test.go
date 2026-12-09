@@ -237,7 +237,7 @@ func TestTarPanels(t *testing.T) {
 	pt.Write("k")
 	screen("a.tar:changed")
 	e.do(`write:two\n`)
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	if scr := screen("The left side is in an archive."); strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
 		t.Errorf("popup for the right side:\n%s", scr)
 	}

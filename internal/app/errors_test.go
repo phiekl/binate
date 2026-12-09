@@ -15,7 +15,6 @@ import (
 
 	"pxy.se/go/binate/internal/diff"
 	"pxy.se/go/binate/internal/files"
-	"pxy.se/go/binate/internal/scan"
 )
 
 func TestErrorSentences(t *testing.T) {
@@ -41,21 +40,6 @@ func TestErrorSentences(t *testing.T) {
 	} {
 		if got := errorText(tt.err); got != tt.want {
 			t.Errorf("errorText(%v) = %q, want %q", tt.err, got, tt.want)
-		}
-	}
-	pair := func(l, r scan.Kind) *scan.Node { return &scan.Node{L: scan.Side{Kind: l}, R: scan.Side{Kind: r}} }
-	for _, tt := range []struct {
-		n    *scan.Node
-		want []string
-	}{
-		{pair(scan.File, scan.Missing), nil},
-		{pair(scan.Symlink, scan.Symlink), []string{"Only regular files can be opened (both sides are symlinks)."}},
-		{pair(scan.File, scan.FIFO), []string{"Only regular files can be opened (the right side is a FIFO)."}},
-		{pair(scan.CharDev, scan.Missing), []string{"Only regular files can be opened (the left side is a character device)."}},
-		{pair(scan.Symlink, scan.Socket), []string{"Only regular files can be opened:", "The left side is a symlink.", "The right side is a socket."}},
-	} {
-		if got := whyNotOpened(tt.n, false); !slices.Equal(got, tt.want) {
-			t.Errorf("whyNotOpened(%v, %v) = %q, want %q", tt.n.L.Kind, tt.n.R.Kind, got, tt.want)
 		}
 	}
 }

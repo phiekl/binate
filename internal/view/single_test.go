@@ -162,7 +162,7 @@ func TestSingleHelp(t *testing.T) {
 		}
 	}
 	tree, diff := texts(TreeHelpFor(false, false, true)), texts(DiffHelp(true))
-	for _, want := range []string{"show the file, or expand a directory", "filter by name\n"} {
+	for _, want := range []string{"open the entry's menu, to view, open, extract and more", "filter by name\n"} {
 		if !strings.Contains(tree, want) {
 			t.Errorf("tree's help without %q:\n%s", want, tree)
 		}
@@ -180,7 +180,11 @@ func TestSingleHelp(t *testing.T) {
 			t.Errorf("file view's help with %q:\n%s", unwanted, diff)
 		}
 	}
-	if got := moreChanges(80, true); got != "··· more lines, Enter shows all ···" {
+	// The note names v, the key of the menu's View.
+	if got := moreChanges(80, true); got != "··· more lines, Enter v shows all ···" {
 		t.Errorf("moreChanges %q", got)
+	}
+	if got := moreChanges(30, true); got != "··· Enter v shows all ···" {
+		t.Errorf("moreChanges in a narrow pane %q", got)
 	}
 }

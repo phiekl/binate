@@ -145,7 +145,7 @@ func TestUKIOpenInitrd(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[4 left] [2 right]")
 	pt.Write("/initrd\r")
-	pt.Write("o")
+	chooseInMenu(t, pt, offset, "o")
 	screen("[1 identical] [1 contents]")
 	screen("uki.efi:01.initrd")
 	// Back, then the search ended.

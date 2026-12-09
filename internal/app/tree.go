@@ -5,7 +5,6 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,9 +40,9 @@ type TreeScreen struct {
 	filter  *view.FilterBar
 	help    *view.Help
 	compare *view.ComparePopup
-	// entry acts on the selected entry: the Actions popup and the popups
-	// that e, o and x open on it, and what they start. results are the
-	// results kept of the actions run from the Actions popup.
+	// entry acts on the selected entry: the menu that Enter opens on it,
+	// and what the menu starts. results are the results kept of the
+	// actions run from the menu.
 	entry   entryActions
 	results resultCache
 	message string
@@ -265,7 +264,8 @@ func (t *TreeScreen) Tick() time.Duration {
 	return scanRefresh
 }
 
-// Draw draws the tree, and Help or the Edit popup over it if open.
+// Draw draws the tree, and Help, the menu or another popup over it if
+// open.
 func (t *TreeScreen) Draw(s *term.Screen) {
 	t.height, t.last = s.H, s
 	t.scan.Lock()
@@ -431,8 +431,8 @@ func (t *TreeScreen) Key(k term.Key) bool {
 	t.message = ""
 	switch {
 	case t.entry.Key(k):
-		// The Actions popup or another popup on the entry took the key.
-		// None is open while Help or the Compare popup is.
+		// The menu or a popup it opened took the key. Neither is open
+		// while Help or the Compare popup is.
 		return true
 	case t.help != nil:
 		return helpKey(&t.help, t.last, k)
@@ -450,10 +450,6 @@ func (t *TreeScreen) Key(k term.Key) bool {
 	}
 	if k == term.Rune('?') {
 		t.help = view.NewHelp(view.TreeHelpFor(t.back != nil, t.view.Statuses, t.single))
-		return true
-	}
-	if k == term.Rune('e') {
-		t.entry.startEdit()
 		return true
 	}
 	if k == term.Rune('c') && !t.single {
@@ -565,7 +561,13 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 	case k == term.Rune('g'):
 		t.pendingG = true
 	case k == term.Rune('l') || k == term.Key{Code: term.KeyRight}:
-		m.Expand()
+		if n := m.SelectedNode(); m.Filtered && n != nil {
+			// A filter result is shown in the tree as it is, expanded or
+			// not, as expanding does nothing in a filter.
+			m.Reveal(n)
+		} else {
+			m.Expand()
+		}
 	case k == term.Rune('L') || k == term.Key{Code: term.KeyRight, Shift: true}:
 		if m.Filtered {
 			t.message = "expanding is unavailable while a filter is applied"
@@ -631,13 +633,7 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 		t.filter.Cursor = len(t.filter.Query)
 		t.filterHistory.open()
 	case k.Code == term.KeyEnter:
-		t.enter()
-	case k == term.Rune('a'):
-		t.entry.openActions()
-	case k == term.Rune('o'):
-		t.entry.startOpen()
-	case k == term.Rune('x'):
-		t.entry.startExtract(t.model.SelectedNode())
+		t.entry.startMenu()
 	case k.Code == term.KeyEsc:
 		// Esc closes an action's result first, then ends a search, then
 		// clears the filter, then goes back.
@@ -661,30 +657,6 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 		return false
 	}
 	return true
-}
-
-// enter opens the diff view on the selected pair of files, or expands or
-// collapses a directory.
-func (t *TreeScreen) enter() {
-	m := t.model
-	n := m.SelectedNode()
-	if n == nil {
-		return
-	}
-	if n.IsDir() {
-		// A filter result is shown in the tree as it is, expanded or not.
-		if m.Filtered {
-			m.Reveal(n)
-		} else {
-			m.Toggle()
-		}
-		return
-	}
-	if why := whyNotOpened(n, t.single); why != nil {
-		t.app.ShowError(unableToOpen, why...)
-		return
-	}
-	t.openFile(n)
 }
 
 // searchNext selects the next (forward) or previous match of the search,
@@ -863,31 +835,13 @@ func (t *TreeScreen) openFile(n *scan.Node) {
 	t.app.Main = d
 }
 
-// whyNotOpened says why a pair that isn't a directory doesn't open in
-// the diff view, for the error popup, or is nil if it does: only regular
-// files do, or one missing. Sides of different types are a list. When
-// single is set, only the left side is shown, and the reason talks about
-// the entry rather than the sides.
-func whyNotOpened(n *scan.Node, single bool) []string {
+// opensInDiff reports whether n opens in the diff view, which only a pair
+// of regular files does, or a regular file opposite a missing side. An
+// entry missing on both sides, shown for its git status, as a directory
+// whose deletion is staged, has no file to show.
+func opensInDiff(n *scan.Node) bool {
 	opens := func(k scan.Kind) bool { return k == scan.File || k == scan.Missing }
-	l, r := n.L.Kind, n.R.Kind
-	switch {
-	case opens(l) && opens(r):
-		return nil
-	case single:
-		return []string{fmt.Sprintf("Only regular files can be opened (this is %s).", kindName(l))}
-	case l == r:
-		return []string{fmt.Sprintf("Only regular files can be opened (both sides are %s).", kindPlural(l))}
-	case opens(l):
-		return []string{fmt.Sprintf("Only regular files can be opened (the right side is %s).", kindName(r))}
-	case opens(r):
-		return []string{fmt.Sprintf("Only regular files can be opened (the left side is %s).", kindName(l))}
-	}
-	return []string{
-		"Only regular files can be opened:",
-		fmt.Sprintf("The left side is %s.", kindName(l)),
-		fmt.Sprintf("The right side is %s.", kindName(r)),
-	}
+	return opens(n.L.Kind) && opens(n.R.Kind) && (n.L.Kind == scan.File || n.R.Kind == scan.File)
 }
 
 // kindName names an entry of kind k, after "is".
@@ -899,17 +853,6 @@ func kindName(k scan.Kind) string {
 		return "a FIFO"
 	}
 	return "a " + k.String()
-}
-
-// kindPlural names entries of kind k, after "are".
-func kindPlural(k scan.Kind) string {
-	switch k {
-	case scan.Unknown:
-		return "of unknown type"
-	case scan.FIFO:
-		return "FIFOs"
-	}
-	return k.String() + "s"
 }
 
 // historyLimit is how many queries a bar's history keeps.

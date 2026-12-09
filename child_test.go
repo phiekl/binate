@@ -11,13 +11,16 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"pxy.se/go/binate/internal/disktest"
 	"pxy.se/go/binate/internal/formats/archive"
+	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/stat"
+	"pxy.se/go/compress/xz"
 )
 
 // stopAtFile is a zip archive in memory, opened in the tree as a file of
@@ -233,5 +236,60 @@ func TestOpenArchiveKeptAfterStop(t *testing.T) {
 	data, err := io.ReadAll(p1)
 	if err != nil || !strings.HasPrefix(string(data), "first\n") {
 		t.Errorf("p1 holds %q, %v", data, err)
+	}
+}
+
+// TestIsArchive checks that an archive is recognized by its first bytes,
+// whether the file can be read at any offset or only as a stream. It also
+// checks that a file is not taken for an archive when it isn't one or is
+// empty, without an error, and that the error is given when the file can't
+// be read, when an xz stream needs a dictionary over the limit, or when the
+// check is stopped.
+func TestIsArchive(t *testing.T) {
+	zip, _ := testZip(t)
+	dir := t.TempDir()
+	open := func(name string, data []byte) *os.File {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = f.Close() })
+		return f
+	}
+	stopped := make(chan struct{})
+	close(stopped)
+	closed := open("closed", zip)
+	_ = closed.Close()
+	// xz writes a dictionary of 8 MiB, over a limit of 1 MiB.
+	newXZ := func(w io.Writer) (io.WriteCloser, error) { return xz.NewWriter(w) }
+	xzTar := compressed(t, tarOf(t, writeFiles(t, map[string]string{"f": "x"}), nil), newXZ)
+	archive.SetDictLimit(1 << 20)
+	t.Cleanup(func() { archive.SetDictLimit(archive.DefaultDictLimit) })
+	for _, tc := range []struct {
+		name          string
+		f             source.File
+		stop          chan struct{}
+		want, wantErr bool
+	}{
+		{"zip", open("a", zip), nil, true, false},
+		{"zip stream", &stopAtEnd{r: bytes.NewReader(zip), stop: func() {}}, nil, true, false},
+		{"text", open("text", []byte("not an archive\n")), nil, false, false},
+		{"empty", open("empty", nil), nil, false, false},
+		{"unreadable", closed, nil, false, true},
+		{"over the dictionary limit", open("tar.xz", xzTar), nil, false, true},
+		{"stopped", open("b", zip), stopped, false, true},
+	} {
+		got, err := isArchive(tc.f, tc.stop)
+		if got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("%s: archive %v, %v, want %v, error %v", tc.name, got, err, tc.want, tc.wantErr)
+		}
+	}
+	if _, err := isArchive(open("c.tar.xz", xzTar), nil); !errors.As(err, new(*archive.DictLimitError)) {
+		t.Errorf("over the dictionary limit: %v", err)
 	}
 }

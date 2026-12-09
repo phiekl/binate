@@ -799,6 +799,29 @@ func quit(t *testing.T, pt *ptytest.Term, offset int, keys string) {
 	pt.Write(keys)
 }
 
+// menuFooter is the footer of the menu that Enter opens in the tree.
+const menuFooter = "Enter or a key chooses, Esc closes"
+
+// chooseInMenu presses Enter to open the menu on the entry selected in the
+// tree, waits for the menu to be shown, and then presses keys in it.
+func chooseInMenu(t *testing.T, pt *ptytest.Term, offset int, keys string) {
+	t.Helper()
+	pt.Write("\r")
+	pt.WaitScreen(100, 30, offset, menuFooter)
+	pt.Write(keys)
+}
+
+// menuWithout opens the menu on the entry selected in the tree, checks
+// that it doesn't list the row named name, and closes it.
+func menuWithout(t *testing.T, pt *ptytest.Term, offset int, name string) {
+	t.Helper()
+	chooseInMenu(t, pt, offset, "")
+	if scr := pt.WaitScreen(100, 30, offset, menuFooter); strings.Contains(scr, "│  "+name+" ") {
+		t.Errorf("the menu lists %s:\n%s", name, scr)
+	}
+	pressEsc(pt)
+}
+
 // pressEsc presses Esc on its own, waiting long enough that the next key
 // isn't taken as part of an escape sequence.
 func pressEsc(pt *ptytest.Term) {
@@ -1216,13 +1239,14 @@ func TestDiffViewFromTree(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 left] [2 contents]")
 	// The rows: bin, f.txt, only.txt.
-	pt.Write("\r")
+	chooseInMenu(t, pt, offset, "d")
 	screen("Unable to open")
 	screen("Only UTF-8 encoded text files can be opened")
 	screen("(neither side is).")
 	// Any key closes the popup, and goes no further.
 	pt.Write(" ")
-	pt.Write("j\r")
+	pt.Write("j")
+	chooseInMenu(t, pt, offset, "d")
 	scr := screen("| │2 B")
 	// The diff view's panels start with the paths too.
 	if !regexp.MustCompile(`│ path │ /\S*/f\.txt *│   │ path │ /\S*/f\.txt *│`).MatchString(scr) {
@@ -1230,7 +1254,8 @@ func TestDiffViewFromTree(t *testing.T) {
 	}
 	pt.Write("\x1b")
 	screen("[1 left] [2 contents]")
-	pt.Write("j\r")
+	pt.Write("j")
+	chooseInMenu(t, pt, offset, "d")
 	screen("[2 left] [100%]")
 	pt.Write("\x1b")
 	screen("[1 left] [2 contents]")
@@ -1271,7 +1296,8 @@ func TestRestrictedSession(t *testing.T) {
 	if u, err := user.LookupId(strconv.Itoa(os.Getuid())); err == nil {
 		screen("owner │ " + u.Username + ":")
 	}
-	pt.Write("n\r")
+	pt.Write("n")
+	chooseInMenu(t, pt, offset, "d")
 	screen("| │1 changed")
 	pt.Write("\x1b")
 	screen("[1 contents]")
@@ -1408,21 +1434,13 @@ func TestEditInTree(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 left] [2 contents]")
 
-	// Rows: sub, sub/g, f.txt, other.txt. A directory can't be edited: a
-	// popup says so, which any key closes without reaching the tree.
-	pt.Write("e")
-	if scr := screen("Neither side is a regular file."); !strings.Contains(scr, "Unable to edit") {
-		t.Errorf("error popup:\n%s", scr)
-	}
-	pt.Write("j")
-	time.Sleep(100 * time.Millisecond)
-	if scr := pt.Screen(100, 30, offset); strings.Contains(scr, "Unable to edit") {
-		t.Errorf("error popup still open:\n%s", scr)
-	}
+	// Rows: sub, sub/g, f.txt, other.txt. A directory can't be edited,
+	// and its menu leaves Edit out.
+	menuWithout(t, pt, offset, "Edit")
 
 	// The popup shows both paths; other keys are ignored; Esc closes it.
 	pt.Write("jj")
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	scr := screen("Select side to edit")
 	if !strings.Contains(scr, "h ←  "+filepath.Join(left, "f.txt")) || !strings.Contains(scr, "l →  "+filepath.Join(right, "f.txt")) {
 		t.Errorf("popup:\n%s", scr)
@@ -1434,7 +1452,7 @@ func TestEditInTree(t *testing.T) {
 		t.Errorf("popup still open:\n%s", scr)
 	}
 	// e closes it too.
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	screen("Select side to edit")
 	pt.Write("e")
 	time.Sleep(100 * time.Millisecond)
@@ -1445,7 +1463,7 @@ func TestEditInTree(t *testing.T) {
 	// Edited to match, chosen with Down and Enter: the mark and the
 	// counts follow.
 	e.do(`write:a\n`)
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	screen("Select side to edit")
 	pt.Write("\x1b[B\r")
 	screen("[1 identical] [1 left] [1 contents]")
@@ -1463,7 +1481,7 @@ func TestEditInTree(t *testing.T) {
 	screen("  other.txt")
 	pt.Write("\x1b[F")
 	e.do("delete")
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	if scr := screen("The right side is missing."); !strings.Contains(scr, "h ←") || strings.Contains(scr, "l →") {
 		t.Errorf("popup for the left side:\n%s", scr)
 	}
@@ -1477,7 +1495,7 @@ func TestEditInTree(t *testing.T) {
 	// An editor that fails says so in the error popup, not the status bar.
 	e.do("fail")
 	pt.Write("\x1b[F")
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	screen("Select side to edit")
 	pt.Write("h")
 	if scr := screen("The editor exited with status 3."); !strings.Contains(scr, "Failed to edit") {
@@ -1499,7 +1517,7 @@ func TestEditInDiffView(t *testing.T) {
 	pt, offset := e.start(left, right)
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 contents]")
-	pt.Write("\r")
+	chooseInMenu(t, pt, offset, "d")
 	screen("| │2 c")
 
 	// Replaced by rename, as vim saves: the diff view reads it again.
@@ -1531,7 +1549,7 @@ func TestEditInDiffView(t *testing.T) {
 	// Deleted: the diff view says so instead of showing old contents,
 	// broken into lines in the left box, and the right box says which
 	// side failed.
-	pt.Write("\r")
+	chooseInMenu(t, pt, offset, "d")
 	screen("no differences")
 	e.do("delete")
 	pt.Write("e")
@@ -1556,12 +1574,13 @@ func TestEditOppositeNothing(t *testing.T) {
 	pt, offset := e.start("/dev/null", dir)
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 right]")
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	if scr := screen("Select side to edit"); strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
 		t.Errorf("popup for the right side:\n%s", scr)
 	}
-	// Enter edits it, and the next opens the diff view.
-	pt.Write("\r\r")
+	// Enter edits it, and Diff in the menu opens the diff view.
+	pt.Write("\r")
+	chooseInMenu(t, pt, offset, "d")
 	screen("+ │1 changed")
 	quit(t, pt, offset, "x")
 	if code := pt.Exit(); code != 0 {
@@ -1574,6 +1593,10 @@ func TestEditWithoutEditor(t *testing.T) {
 	right := writeFiles(t, map[string]string{"f.txt": "two\n"})
 	pt, offset := startInTerminal(t, left, right)
 	pt.WaitScreen(100, 30, offset, "[1 contents]")
+	// The menu leaves Edit out, and e in the diff view says why.
+	menuWithout(t, pt, offset, "Edit")
+	chooseInMenu(t, pt, offset, "d")
+	pt.WaitScreen(100, 30, offset, "[1 changed]")
 	pt.Write("e")
 	pt.WaitScreen(100, 30, offset, "Environment variable VISUAL or EDITOR must be set.")
 	// Ctrl+C closes the popup, and asks to quit.
@@ -1596,7 +1619,7 @@ func TestEditorNotStarted(t *testing.T) {
 		pt.Start(cmd)
 		offset := pt.Wait(0, enterScreen)
 		pt.WaitScreen(100, 30, offset, "[1 contents]")
-		pt.Write("e")
+		chooseInMenu(t, pt, offset, "e")
 		pt.WaitScreen(100, 30, offset, "Select side to edit")
 		pt.Write("h")
 		if scr := pt.WaitScreen(100, 30, offset, tt.want); !strings.Contains(scr, "Failed to edit") || !strings.Contains(scr, tt.more) {
@@ -2095,17 +2118,17 @@ func TestGitTrees(t *testing.T) {
 	pt.Write("c")
 	screen("[-]  owner     not recorded in git revisions")
 	pressEsc(pt)
-	pt.Write("e")
-	screen("Files in git revisions can't be edited.")
-	pt.Write("j")
+	// Files in git revisions can't be edited, and the menu leaves Edit
+	// out.
+	menuWithout(t, pt, offset, "Edit")
 
-	// The Actions popup's m shows a side's commit, chosen as the sides'
-	// differ, as git show does.
+	// The m row of the menu's Git submenu shows a side's commit as git
+	// show does. As the sides' commits differ, a popup asks which side.
 	first, second := gitRev(t, repo, "HEAD~"), gitRev(t, repo, "HEAD")
-	pt.Write("a")
-	scr = screen("trees before and after that commit")
-	if !regexp.MustCompile(`│  Commit message +commit that last changed it`).MatchString(scr) || !strings.Contains(scr, "│  Commit diff ") {
-		t.Errorf("Actions without the commit actions:\n%s", scr)
+	chooseInMenu(t, pt, offset, "g")
+	scr = screen("Compare trees before and after commit")
+	if !regexp.MustCompile(`│  Message +Show commit message`).MatchString(scr) || !strings.Contains(scr, "│  Diff ") {
+		t.Errorf("the Git submenu without the commit actions:\n%s", scr)
 	}
 	pt.Write("m")
 	scr = screen("Select side's commit to show")
@@ -2130,18 +2153,21 @@ func TestGitTrees(t *testing.T) {
 	screen("commit " + first)
 	pressEsc(pt)
 	screen("Select side's commit to show")
-	// Then to the Actions popup, the action selected.
+	// Esc goes back to the Git submenu, with the action still selected.
+	// Esc then goes back to the menu, and Esc again closes it.
 	pressEsc(pt)
-	actions := "Enter or a key runs, Esc closes"
-	scr = screen(actions)
+	gitMenu := "Enter or a key runs, Esc goes back"
+	scr = screen(gitMenu)
 	if strings.Contains(scr, "Select side's commit") {
 		t.Errorf("the side's popup is still open:\n%s", scr)
 	}
 	pressEsc(pt)
+	screen(menuFooter)
+	pressEsc(pt)
 	screen("[1 identical] [1 left] [1 right] [1 contents]")
 	// s counts the lines it changed, as git show --stat --summary does,
 	// without the message.
-	pt.Write("as")
+	chooseInMenu(t, pt, offset, "gs")
 	screen("Select side's commit to count")
 	pt.Write("l")
 	scr = screen("3 files changed")
@@ -2159,12 +2185,14 @@ func TestGitTrees(t *testing.T) {
 	pressEsc(pt)
 	screen("Select side's commit to count")
 	pressEsc(pt)
-	screen(actions)
+	screen(gitMenu)
+	pressEsc(pt)
+	screen(menuFooter)
 	pressEsc(pt)
 	screen("[1 identical] [1 left] [1 right] [1 contents]")
 	// d compares the trees before and after it: the first commit's with
 	// none, the entry selected.
-	pt.Write("ad")
+	chooseInMenu(t, pt, offset, "gd")
 	screen("Select side's commit to compare")
 	pt.Write("h")
 	// The panels are read after the trees are drawn: wait for both.
@@ -2177,16 +2205,18 @@ func TestGitTrees(t *testing.T) {
 	pressEsc(pt)
 	screen("Select side's commit to compare")
 	pressEsc(pt)
-	screen(actions)
+	screen(gitMenu)
+	pressEsc(pt)
+	screen(menuFooter)
 	pressEsc(pt)
 	screen("[1 identical] [1 left] [1 right] [1 contents]")
 
-	pt.Write("\r")
+	chooseInMenu(t, pt, offset, "d")
 	screen("| │2 TWO")
 	pressEsc(pt)
 	screen("[1 identical] [1 left] [1 right] [1 contents]")
 	// The right side's commit is the second, whose trees are compared too.
-	pt.Write("ad")
+	chooseInMenu(t, pt, offset, "gd")
 	screen("Select side's commit to compare")
 	pt.Write("l")
 	screen("[1 left] [1 right] [1 contents]")
@@ -2197,7 +2227,9 @@ func TestGitTrees(t *testing.T) {
 	pressEsc(pt)
 	screen("Select side's commit to compare")
 	pressEsc(pt)
-	screen(actions)
+	screen(gitMenu)
+	pressEsc(pt)
+	screen(menuFooter)
 	pressEsc(pt)
 	screen("[1 identical] [1 left] [1 right] [1 contents]")
 	quit(t, pt, offset, "x")
@@ -2359,7 +2391,7 @@ func TestGitWorkTreeSession(t *testing.T) {
 			checkHeader(t, pt, offset, scr, [2]string{"(git)", repo}, [2]string{"(git)", repo})
 			pt.Write("n")
 			screen("HEAD:dir/changed")
-			pt.Write("\r")
+			chooseInMenu(t, pt, offset, "d")
 			scr = screen("on disk")
 			if strings.Contains(scr, "staged") {
 				t.Errorf("diff shows staged contents:\n%s", scr)
@@ -2732,7 +2764,7 @@ func TestGitSideAndDirectory(t *testing.T) {
 	pt.Write("n")
 	screen("HEAD~:dir/changed")
 	e.do(`write:one\ntwo\n`)
-	pt.Write("e")
+	chooseInMenu(t, pt, offset, "e")
 	if scr := screen("The left side is in a git revision."); strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
 		t.Errorf("popup for the right side:\n%s", scr)
 	}

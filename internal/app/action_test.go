@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"pxy.se/go/binate/internal/colors"
+	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/term"
 	"pxy.se/go/binate/internal/view"
@@ -38,18 +39,17 @@ func TestActions(t *testing.T) {
 	run := func(p string, key rune) {
 		t.Helper()
 		selectPath(p)
+		ts.Key(term.Key{Code: term.KeyEnter})
 		ts.Key(term.Rune('a'))
-		if ts.entry.actions == nil {
-			t.Fatal("a did not open the Actions popup")
+		if ts.entry.menu == nil || ts.entry.menu.sub == nil {
+			t.Fatal("Enter and a did not open the Actions submenu")
 		}
-		// Outside git mode, without the commit actions, but with
-		// extracting.
-		if len(ts.entry.actions.Rows) != len(actions)+1 {
-			t.Errorf("%d actions, want %d", len(ts.entry.actions.Rows), len(actions)+1)
+		if len(ts.entry.menu.sub.Rows) != len(actions) {
+			t.Errorf("%d actions, want %d", len(ts.entry.menu.sub.Rows), len(actions))
 		}
 		ts.Key(term.Rune(key))
-		if ts.entry.actions != nil {
-			t.Fatalf("%c left the Actions popup open", key)
+		if ts.entry.menu != nil {
+			t.Fatalf("%c left the menu open", key)
 		}
 		for deadline := time.Now().Add(5 * time.Second); ts.entry.actionRunning(); {
 			if time.Now().After(deadline) {
@@ -153,22 +153,25 @@ func TestActions(t *testing.T) {
 		ts.Key(term.Key{Code: term.KeyEsc})
 	}
 
-	// A directory can't be hashed: its row is dimmed, and choosing it
-	// says why.
+	// A directory can't be hashed, and its menu leaves Actions out.
 	selectPath("dir")
-	ts.Key(term.Rune('a'))
-	if !ts.entry.actions.Lines[2].Dim {
-		t.Error("SHA-256 not dimmed for a directory")
-	}
 	ts.Key(term.Key{Code: term.KeyEnter})
-	if ts.entry.action != nil || ts.message != "SHA-256 needs a regular file on a side" {
-		t.Errorf("SHA-256 of a directory: message %q", ts.message)
+	if got := menuKeys(ts.entry.menu.top); strings.ContainsRune(got, 'a') {
+		t.Errorf("Actions shown for a directory: rows %q", got)
 	}
-	// Esc closes the popup without running anything.
+	ts.Key(term.Key{Code: term.KeyEsc})
+	// In the submenu of a file, Esc goes back to the menu, and Esc there
+	// closes it without running anything.
+	selectPath("same")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('a'))
 	ts.Key(term.Key{Code: term.KeyEsc})
-	if ts.entry.actions != nil || ts.entry.action != nil {
-		t.Error("Esc did not close the Actions popup")
+	if ts.entry.menu == nil || ts.entry.menu.sub != nil {
+		t.Fatal("Esc did not go back from the Actions submenu")
+	}
+	ts.Key(term.Key{Code: term.KeyEsc})
+	if ts.entry.menu != nil || ts.entry.action != nil {
+		t.Error("Esc did not close the menu")
 	}
 
 	// Without room for the preview, the result takes the panels' place;
@@ -193,15 +196,15 @@ func TestActions(t *testing.T) {
 	}
 }
 
-// TestActionPopupKey checks the keys of a popup listing actions. A row's
-// key chooses the row at once, even g, which the list's keys would
-// otherwise hold for a second g. The keys that move through Help move the
-// selection, gg among them when no row is on g, Enter chooses the selected
-// row, and Esc is reported.
+// TestActionPopupKey checks the keys of a menu. A row's key chooses the
+// row at once, even g, which the list's keys would otherwise hold for a
+// second g. The keys that move through Help move the selection, gg among
+// them when no row is on g, Enter chooses the selected row, and Esc is
+// reported.
 func TestActionPopupKey(t *testing.T) {
 	scr := term.NewScreen(80, 24)
 	rows := []view.ActionRow{{Key: 'm', Name: "More"}, {Key: 'g', Name: "Go"}, {Key: 's', Name: "Stat"}}
-	p := view.NewActionPopup(rows)
+	p := view.NewMenuPopup(display.Plain("Menu"), "footer", rows, 0)
 	for _, step := range []struct {
 		k        term.Key
 		row      int
@@ -224,7 +227,7 @@ func TestActionPopupKey(t *testing.T) {
 		}
 	}
 	// Without a row on g, gg selects the first row.
-	p = view.NewActionPopup([]view.ActionRow{rows[0], rows[2]})
+	p = view.NewMenuPopup(display.Plain("Menu"), "footer", []view.ActionRow{rows[0], rows[2]}, 0)
 	for _, k := range []term.Key{term.Rune('j'), term.Rune('g'), term.Rune('g')} {
 		if row, esc := actionPopupKey(p, scr, k); row != -1 || esc {
 			t.Errorf("%v: row %d, Esc %v", k, row, esc)

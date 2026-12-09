@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -92,15 +93,20 @@ func TestSingleNameSession(t *testing.T) {
 	}
 }
 
-// TestSingleNameKeys checks that in spectate, Enter shows a file on its own
-// with its lines counted. It also checks that the keys for comparing do
-// nothing and that Help doesn't list them.
+// TestSingleNameKeys checks that in spectate, the menu that Enter opens on
+// a file names its row of the diff view View, selected, and that v shows
+// the file on its own with its lines counted. It also checks that the keys
+// for comparing do nothing and that Help doesn't list them.
 func TestSingleNameKeys(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"a.txt": "one\ntwo\n", "b.txt": "b\n"})
 	pt, offset := startSpectate(t, spectate(t, dir))
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[2 files, 10 bytes]")
 	pt.Write("\r")
+	if got := screen(menuFooter); !regexp.MustCompile(`│  View +Show the file in the file view`).MatchString(got) {
+		t.Errorf("menu without View:\n%s", got)
+	}
+	pt.Write("v")
 	got := screen("[2 lines]")
 	if !strings.Contains(got, "(viewing) "+dir+"/a.txt") || !strings.Contains(got, "│1 one ") {
 		t.Errorf("file view:\n%s", got)
@@ -117,7 +123,7 @@ func TestSingleNameKeys(t *testing.T) {
 	// c must not open the Compare popup, and n must not jump to a
 	// difference.
 	pt.Write("cn?")
-	got = screen("show the file, or expand a directory")
+	got = screen("open the entry's menu, to view, open, extract and more")
 	for _, unwanted := range []string{"Compare", "no differences", "next difference", "choose what to compare"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("tree with %q:\n%s", unwanted, got)
@@ -139,7 +145,7 @@ func TestSingleNameExtract(t *testing.T) {
 	pt, offset := startSpectate(t, spectate(t, "--extract-dir", out, filepath.Join(src, "app")))
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	screen("[1 file, 2 bytes]")
-	pt.Write("x")
+	chooseInMenu(t, pt, offset, "x")
 	screen("to │ f")
 	pt.Write("\r")
 	screen("1 entry, 2 bytes")

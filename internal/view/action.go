@@ -7,28 +7,30 @@ package view
 import (
 	"unicode"
 
+	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/term"
 )
 
-// ActionsTitle is the Actions popup's title.
+// ActionsTitle is the title of the Actions submenu of the entry's menu.
 const ActionsTitle = "Actions"
 
-// actionsFooter says how to use the Actions popup.
-const actionsFooter = "Enter or a key runs, Esc closes"
+// SubmenuFooter is the footer of a submenu, where Esc goes back to the
+// menu it was opened from.
+const SubmenuFooter = "Enter or a key runs, Esc goes back"
 
-// ActionRow is a row of the Actions popup: an action, the key that runs
-// it, and what it does. Why, if set, says why it can't run on the
-// selected entry, and dims the row.
+// ActionRow is a row of a menu: an action, the key that runs it, and what
+// it does. Submenu marks a row that opens a submenu rather than running an
+// action.
 type ActionRow struct {
-	Key  rune
-	Name string
-	What string
-	Why  string
+	Key     rune
+	Name    string
+	What    string
+	Submenu bool
 }
 
-// ActionPopup chooses an action to run on the selected entry: a box like
-// Help listing each action by its name, with its key highlighted in the
-// name.
+// ActionPopup is the menu that Enter opens on an entry, or one of its
+// submenus: a box like Help listing each choice by its name, with its key
+// highlighted in the name.
 type ActionPopup struct {
 	*Help
 	Rows []ActionRow
@@ -36,18 +38,26 @@ type ActionPopup struct {
 	lines []int
 }
 
-// NewActionPopup returns the popup listing rows, with the first selected.
-func NewActionPopup(rows []ActionRow) *ActionPopup {
+// NewMenuPopup returns a menu titled title, with footer below the rows,
+// listing rows. The row at index selected in rows is selected, and no row
+// is when selected is NoSelection or no row is at that index, as when
+// there are no rows. The rows that open a submenu are expected last, and a
+// rule separates them from the rows before them.
+func NewMenuPopup(title []display.Glyph, footer string, rows []ActionRow, selected int) *ActionPopup {
 	a := &ActionPopup{Help: &Help{Plain: true}, Rows: rows}
-	lines := []HelpLine{{Text: ActionsTitle}, {}}
-	for _, r := range rows {
+	lines := []HelpLine{{Path: title}, {}}
+	for i, r := range rows {
+		if r.Submenu && i > 0 && !rows[i-1].Submenu {
+			lines = append(lines, HelpLine{})
+		}
 		name, hot := keyedName(r.Name, r.Key)
 		a.lines = append(a.lines, len(lines))
-		lines = append(lines, HelpLine{Name: name, Text: r.What, Hot: hot, Dim: r.Why != ""})
+		lines = append(lines, HelpLine{Name: name, Text: r.What, Hot: hot, Submenu: r.Submenu})
 	}
-	a.Lines = append(lines, HelpLine{}, HelpLine{Text: actionsFooter})
-	if len(a.lines) > 0 {
-		a.Selected = a.lines[0]
+	a.Lines = append(lines, HelpLine{}, HelpLine{Text: footer})
+	a.Selected = NoSelection
+	if selected >= 0 && selected < len(a.lines) {
+		a.Selected = a.lines[selected]
 	}
 	return a
 }
@@ -66,15 +76,15 @@ func keyedName(name string, key rune) (string, int) {
 	return name, len([]rune(name)) - 1
 }
 
-// Row returns the index in Rows of the selected row, or -1 if no row is
-// selected, as when there are no rows.
+// Row returns the index in Rows of the selected row, or NoSelection if no
+// row is selected.
 func (a *ActionPopup) Row() int {
 	for i, line := range a.lines {
 		if line == a.Selected {
 			return i
 		}
 	}
-	return -1
+	return NoSelection
 }
 
 // SelectKey selects the row whose key is r, and reports whether there is

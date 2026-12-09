@@ -13,10 +13,11 @@ import (
 	"pxy.se/go/binate/internal/view"
 )
 
-// entryActions is what acts on an entry of a tree. That is the popups
+// entryActions is what acts on an entry of a tree. That is the menu that
+// Enter opens on the entry, and what its rows start, which are the popups
 // choosing the sides to open, extract or edit, the extraction, the popup
-// choosing whose commit to show, and the Actions popup and the action run
-// from it. A screen hosts it. The host draws its popups with Draw, passes
+// choosing whose commit to show, and the action run from the Actions
+// submenu. A screen hosts it. The host draws its popups with Draw, passes
 // it keys with Key, and calls Tick from its own Tick.
 type entryActions struct {
 	// tree is the tree whose entries are acted on. Its roots, scan and
@@ -30,24 +31,35 @@ type entryActions struct {
 	// last is the screen last drawn on, for scrolling the popups.
 	last *term.Screen
 
-	// actions is the Actions popup on the entry.
-	actions *view.ActionPopup
+	// menu is the menu that Enter opens on the entry. Before it opens,
+	// detecting reads the entry's files to find out whether one is an
+	// archive.
+	menu      *entryMenu
+	detecting *detection
 	// action is the action run on the entry, if any.
 	action *actionRun
 	// edit is the popup choosing the side to edit.
 	edit *editor
+	// beforeEdit, if set, runs after Edit is chosen in the menu and the
+	// scan's lock is released, before the editor starts. Tests use it to
+	// change the tree in between.
+	beforeEdit func()
 	// commit is the popup choosing whose commit a commit action shows.
 	commit *commitPicker
-	// opener is the popup choosing which sides to open.
-	opener *view.SidePopup
-	// extractor is the popup choosing which sides to extract, and
-	// extracting the Extract box, asking where to and extracting.
-	extractor  *view.SidePopup
-	extracting *extraction
+	// opener is the popup choosing which sides to open, of the entry at
+	// openerPath.
+	opener     *view.SidePopup
+	openerPath string
+	// extractor is the popup choosing which sides to extract, of the entry
+	// at extractorPath, and extracting the Extract box, asking where to
+	// and extracting.
+	extractor     *view.SidePopup
+	extractorPath string
+	extracting    *extraction
 }
 
 // back shows the host again, as when going back from a screen opened from
-// the popups.
+// the menu.
 func (e *entryActions) back() {
 	e.tree.app.Main = e.host
 }
@@ -58,8 +70,7 @@ func (e *entryActions) entry() *scan.Node {
 	return e.tree.model.SelectedNode()
 }
 
-// Draw draws the popup open, if any, and the Actions popup over it, in
-// st.
+// Draw draws the popup open, if any, and the menu over it, in st.
 func (e *entryActions) Draw(s *term.Screen, st colors.Styles) {
 	e.last = s
 	if e.edit != nil {
@@ -77,13 +88,14 @@ func (e *entryActions) Draw(s *term.Screen, st colors.Styles) {
 	if e.extracting != nil {
 		e.extracting.box.Draw(s, st)
 	}
-	if e.actions != nil {
-		e.actions.Draw(s, st)
+	if e.menu != nil {
+		e.menu.popup().Draw(s, st)
 	}
 }
 
-// Key handles the key k while a popup is open, and reports whether it
-// did. The scan's lock must not be held, as Key takes it where needed.
+// Key handles the key k while a popup is open, or while the menu waits to
+// open, and reports whether it did. The scan's lock must not be held, as
+// Key takes it where needed.
 func (e *entryActions) Key(k term.Key) bool {
 	t := e.tree
 	switch {
@@ -109,30 +121,46 @@ func (e *entryActions) Key(k term.Key) bool {
 		}
 	case e.extracting != nil:
 		e.extractKey(k)
-	case e.actions != nil:
+	case e.detecting != nil:
+		// Esc gives up opening the menu. Other keys are queued, and the
+		// menu handles them once it opens, as Enter and a row's key typed
+		// quickly would expect.
+		if k.Code == term.KeyEsc {
+			e.stopDetecting()
+		} else {
+			e.detecting.queue = append(e.detecting.queue, k)
+		}
+	case e.menu != nil:
 		t.scan.Lock()
-		defer t.scan.Unlock()
-		e.actionKey(k)
+		edit := e.menuKey(k)
+		t.scan.Unlock()
+		if edit != nil {
+			if e.beforeEdit != nil {
+				e.beforeEdit()
+			}
+			e.startEdit(edit)
+		}
 	default:
 		return false
 	}
 	return true
 }
 
-// Tick follows the extraction running, if any. It returns how long the
-// loop may wait before calling it again, or -1 if it needn't be called
-// before a wake.
+// Tick follows the extraction running and the files read to open the
+// menu, if any. It returns how long the loop may wait before calling it
+// again, or -1 if it needn't be called before a wake.
 func (e *entryActions) Tick() time.Duration {
 	extracting := e.extractTick()
+	wait := e.detectTick()
 	if extracting || e.actionRunning() {
 		return actionRefresh
 	}
-	return -1
+	return wait
 }
 
-// startCommit runs the commit action a, chosen in the Actions popup, on
-// the entry n. Going back from the action calls reopen, which opens the
-// popup again. The scan's lock must be held.
+// startCommit runs the commit action a, chosen in the menu, on the entry
+// n. Going back from the action calls reopen, which opens the menu again.
+// The scan's lock must be held.
 func (e *entryActions) startCommit(a commitAction, n *scan.Node, reopen func()) {
 	t := e.tree
 	cv := commitView{
@@ -145,28 +173,34 @@ func (e *entryActions) startCommit(a commitAction, n *scan.Node, reopen func()) 
 	e.commit, *e.message = cv.start(a, t.changeKey(n), &t.changes)
 }
 
-// startEdit edits the entry acted on. The scan's lock must not be held,
-// as the entry is compared again afterwards.
-func (e *entryActions) startEdit() {
+// editTarget is an entry to edit: its path and its sides, as the editor
+// is offered them.
+type editTarget struct {
+	path  string
+	sides [2]EditSide
+}
+
+// editTargetOf returns the entry n as an entry to edit. The scan's lock
+// must be held.
+func (e *entryActions) editTargetOf(n *scan.Node) *editTarget {
 	t := e.tree
-	t.scan.Lock()
-	n := e.entry()
-	var sides [2]EditSide
-	var path string
-	if n != nil {
-		path = n.Path()
-		for i := range 2 {
-			sides[i] = EditSide{
-				Path: t.roots[i].Path(path), Rel: subPath(t.within[i], path),
-				Why: whyNotEditable(t.roots[i], n.Side(i == 1).Kind),
-			}
+	target := &editTarget{path: n.Path()}
+	for i := range 2 {
+		target.sides[i] = EditSide{
+			Path: t.roots[i].Path(target.path), Rel: subPath(t.within[i], target.path),
+			Why: whyNotEditable(t.roots[i], n.Side(i == 1).Kind),
 		}
 	}
-	t.scan.Unlock()
-	if n == nil {
-		return
-	}
-	ed, why := t.app.Edit(sides, t.home, t.single, func(side int) { t.entryEdited(side, path) })
+	return target
+}
+
+// startEdit edits the entry target, taken while the scan's lock was held,
+// as the selection may change once it is released. The lock must not be
+// held now, as the entry is compared again afterwards.
+func (e *entryActions) startEdit(target *editTarget) {
+	t := e.tree
+	path := target.path
+	ed, why := t.app.Edit(target.sides, t.home, t.single, func(side int) { t.entryEdited(side, path) })
 	e.edit = ed
 	if why != nil {
 		t.app.ShowError(unableToEdit, why...)

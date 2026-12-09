@@ -77,7 +77,7 @@ func TestExtractProgress(t *testing.T) {
 	}
 	start := func() {
 		t.Helper()
-		ts.Key(term.Rune('a'))
+		ts.Key(term.Key{Code: term.KeyEnter})
 		ts.Key(term.Rune('x'))
 		if got := draw(); !strings.Contains(got, "Extract the left side") || !strings.Contains(got, "left/big") {
 			t.Fatalf("no box asking for the name:\n%s", got)
@@ -103,8 +103,8 @@ func TestExtractProgress(t *testing.T) {
 	}
 	// Keys but Esc are held meanwhile.
 	ts.Key(term.Rune('j'))
-	ts.Key(term.Rune('a'))
-	if ts.entry.actions != nil || ts.entry.extracting == nil {
+	ts.Key(term.Key{Code: term.KeyEnter})
+	if ts.entry.menu != nil || ts.entry.extracting == nil {
 		t.Error("a key reached the tree while extracting")
 	}
 	ts.Key(term.Key{Code: term.KeyEsc})
@@ -153,6 +153,7 @@ func TestExtractBothStopped(t *testing.T) {
 	ts.scan.Lock()
 	ts.model.Select(ts.scan.Root.Find("big"))
 	ts.scan.Unlock()
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
@@ -192,6 +193,7 @@ func TestExtractOverlappingNames(t *testing.T) {
 	a.Extract = extract.NewDir(f, dst, 0o022)
 	ts := openTree(t, a, source.Disk(left), source.Disk(right))
 	selectPath(t, ts, "f")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
@@ -262,6 +264,7 @@ func TestExtractWriteFails(t *testing.T) {
 	ts := openTree(t, a, source.Disk(left), twiceDisk{source.Disk(right), &twice})
 	twice.Store(true)
 	selectPath(t, ts, "app")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
@@ -304,6 +307,7 @@ func TestExtractStoppedOnExit(t *testing.T) {
 	gate := make(chan struct{})
 	ts := openTree(t, a, gatedRoot{source.Disk(left), gate}, source.Disk(t.TempDir()))
 	selectPath(t, ts, "big")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
 	deadline := time.Now().Add(5 * time.Second)
@@ -352,7 +356,7 @@ func TestExtractLongNames(t *testing.T) {
 	ts.model.ExpandAll()
 	ts.model.Select(ts.scan.Root.Find(long))
 	ts.scan.Unlock()
-	ts.Key(term.Rune('a'))
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	scr := term.NewScreen(100, 40)
 	ts.Draw(scr)
@@ -405,6 +409,7 @@ func TestExtractNotFromItself(t *testing.T) {
 
 	// Of both sides, only the right is asked for.
 	selectPath("ex")
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	ts.Draw(scr)
 	if got := scr.String(); !strings.Contains(got, "Extract the right side") {
@@ -412,13 +417,15 @@ func TestExtractNotFromItself(t *testing.T) {
 	}
 	ts.Key(term.Key{Code: term.KeyEsc})
 
+	// Nothing is extracted from the extract directory, and the menu
+	// leaves Extract out there.
 	for _, p := range []string{"ex/left", "ex/left/app/f"} {
 		selectPath(p)
-		ts.Key(term.Rune('x'))
-		if want := "nothing is extracted from the session's extract directory"; ts.entry.extracting != nil || ts.message != want {
-			t.Errorf("%s: box %v, status %q, want %q", p, ts.entry.extracting != nil, ts.message, want)
+		ts.Key(term.Key{Code: term.KeyEnter})
+		if ts.entry.menu != nil && strings.ContainsRune(menuKeys(ts.entry.menu.top), 'x') {
+			t.Errorf("%s: Extract shown, rows %q", p, menuKeys(ts.entry.menu.top))
 		}
-		ts.message = ""
+		ts.entry.menu = nil
 	}
 }
 
@@ -442,6 +449,7 @@ func TestExtractInvalidName(t *testing.T) {
 	ts.scan.Lock()
 	ts.model.Select(ts.scan.Root.Find("bad\xff"))
 	ts.scan.Unlock()
+	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
 	deadline := time.Now().Add(5 * time.Second)

@@ -100,17 +100,15 @@ type child struct {
 	// warnings are what reading each side's archives left out, each
 	// named, where within opened an archive in another, or nil.
 	warnings [2][]string
-	// extract is the directory of the session's extractions, if allowed,
-	// and extractOff says why extracting is off when it is not.
-	extract    *extract.Dir
-	extractOff string
+	// extract is the directory of the session's extractions, if allowed.
+	extract *extract.Dir
 }
 
 func runChild(specText string) int {
 	// The child runs no programs, but don't leave the marker around.
 	_ = os.Unsetenv(childEnv)
 
-	set, o, err := parseOptions(programName(), os.Args[1:])
+	_, o, err := parseOptions(programName(), os.Args[1:])
 	if err != nil {
 		return fail("usage: %v", err)
 	}
@@ -136,15 +134,12 @@ func runChild(specText string) int {
 		return fail("%v", err)
 	}
 	c := &child{log: log, opts: o, in: in, client: supervise.NewClient(sock)}
+	// Without a directory, extracting is off, and the menu leaves Extract
+	// out.
 	if spec.extract >= 0 {
 		if c.extract, err = extractDir(spec.extract); err != nil {
 			return fail("%v", err)
 		}
-	} else if _, chosen := extractChoice(set.Given("extract-dir"), o.extractDir); chosen {
-		c.extractOff = "extracting is turned off by an empty --extract-dir or BINATE_EXTRACT_DIR"
-	} else {
-		// The parent warned why, which shows once binate exits.
-		c.extractOff = "extracting is off, as no directory could be made in TMPDIR"
 	}
 
 	// The terminal's signals reach the whole foreground process group,
@@ -239,8 +234,8 @@ func (c *child) run() (code int) {
 	}
 	a := app.New(c.log, t, c.client)
 	a.OpenArchive = c.openArchive
+	a.IsArchive = isArchive
 	a.Extract = c.extract
-	a.ExtractOff = c.extractOff
 	if c.in.hasDisk() || c.in.hasWorkTree() {
 		a.Names = stat.LoadNames()
 	}
@@ -621,6 +616,28 @@ func (c *child) openArchive(i int, f source.File, name string, p *archive.Progre
 		return nil, err
 	}
 	return root, nil
+}
+
+// isArchive reports whether f, a regular file selected in the tree, is an
+// archive of any format (see app.ArchiveDetector). Like openArchive, it
+// looks at the first bytes of the file to find the format. It returns
+// false without an error when f is empty or no format recognizes its first
+// bytes. When it can't tell, as when f can't be read, a compressed stream
+// needs a dictionary over the limit, or stop is closed before it is done,
+// it returns false with the error.
+func isArchive(f source.File, stop <-chan struct{}) (bool, error) {
+	var start func() io.Reader
+	if ra, size, ok := readerAt(f); ok {
+		src := &stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: stop, ra: ra}
+		start = func() io.Reader { return io.NewSectionReader(src, 0, size) }
+	} else {
+		start = (&replay{src: &stopReader{r: f, stop: stop}}).start
+	}
+	_, err := detectFormat(start)
+	if na := (*notArchiveError)(nil); err == nil || errors.As(err, &na) || errors.Is(err, errEmptyArchive) {
+		return err == nil, nil
+	}
+	return false, err
 }
 
 // openSelected reads f as openArchive does, of the archives in it set
