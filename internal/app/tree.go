@@ -41,10 +41,10 @@ type TreeScreen struct {
 	filter  *view.FilterBar
 	help    *view.Help
 	compare *view.ComparePopup
-	actions *view.ActionPopup
-	// action is the action run on the selected entry, if any, and
-	// results the results kept of earlier ones.
-	action  *actionRun
+	// entry acts on the selected entry: the Actions popup and the popups
+	// that e, o and x open on it, and what they start. results are the
+	// results kept of the actions run from the Actions popup.
+	entry   entryActions
 	results resultCache
 	message string
 	// filterHistory and searchHistory are the queries applied in each bar.
@@ -57,15 +57,6 @@ type TreeScreen struct {
 	home    string
 	context int
 
-	edit *editor
-	// commit is the popup choosing whose commit a commit action shows.
-	commit *commitPicker
-	// opener is the popup choosing which sides to open.
-	opener *view.SidePopup
-	// extractor is the popup choosing which sides to extract, and
-	// extracting the Extract box, asking where to and extracting.
-	extractor  *view.SidePopup
-	extracting *extraction
 	// within are where the sides are in those given, as directories
 	// opened, for editing to name their files from there.
 	within [2]string
@@ -153,6 +144,7 @@ func NewTreeScreen(a *App, cfg TreeConfig) *TreeScreen {
 	t.opts.Compare = recorded(t.opts.Compare, t.unrecorded)
 	t.view.Compare = t.opts.Compare
 	t.stats.app, t.changes.app, t.previews.app = a, a, a
+	t.entry = entryActions{tree: t, host: t, message: &t.message}
 	t.start()
 	t.view.StatusRight, t.view.Statuses = t.scan.StatusSide()
 	t.model = tree.New(t.scan.Root)
@@ -257,7 +249,7 @@ func (t *TreeScreen) Rescan() {
 // Tick refreshes the screen while scanning, and starts rechecks queued
 // while another ran.
 func (t *TreeScreen) Tick() time.Duration {
-	extracting := t.extractTick()
+	entryWait := t.entry.Tick()
 	if t.recheckDone != nil {
 		select {
 		case <-t.recheckDone:
@@ -268,10 +260,7 @@ func (t *TreeScreen) Tick() time.Duration {
 		}
 	}
 	if t.scan.Done() {
-		if t.actionRunning() || extracting {
-			return actionRefresh
-		}
-		return -1
+		return entryWait
 	}
 	return scanRefresh
 }
@@ -294,33 +283,16 @@ func (t *TreeScreen) Draw(s *term.Screen) {
 	t.view.Draw(s, t.model, view.TreeStatus{
 		Scanning: scanning, Scanned: scanned, Elapsed: elapsed, Current: t.scan.Current(),
 		Message: t.message, Filter: t.filter, Stats: t.panelStats,
-		Preview: t.preview, Action: t.actionResult(t.model.SelectedNode()),
+		Preview: t.preview, Action: t.entry.actionResult(t.model.SelectedNode()),
 	})
 	t.scan.Unlock()
 	if t.help != nil {
 		t.help.Draw(s, t.styles)
 	}
-	if t.edit != nil {
-		t.edit.Draw(s, t.styles)
-	}
-	if t.commit != nil {
-		t.commit.Draw(s, t.styles)
-	}
-	if t.opener != nil {
-		t.opener.Draw(s, t.styles)
-	}
-	if t.extractor != nil {
-		t.extractor.Draw(s, t.styles)
-	}
-	if t.extracting != nil {
-		t.extracting.box.Draw(s, t.styles)
-	}
 	if t.compare != nil {
 		t.compare.Draw(s, t.styles)
 	}
-	if t.actions != nil {
-		t.actions.Draw(s, t.styles)
-	}
+	t.entry.Draw(s, t.styles)
 }
 
 // panelStats returns what the panels show of the selected entry n. The
@@ -375,20 +347,6 @@ func (t *TreeScreen) changeKey(n *scan.Node) changeKey {
 		}
 	}
 	return ckey
-}
-
-// startCommit runs the commit action a on the selected entry n, from the
-// Actions popup menu, opened again on going back. The scan's lock must be
-// held.
-func (t *TreeScreen) startCommit(a commitAction, n *scan.Node, menu *view.ActionPopup) {
-	cv := commitView{
-		app: t.app, styles: t.styles, home: t.home,
-		opts: t.opts, context: t.context,
-		back:   func() { t.app.Main = t },
-		repick: func(p *commitPicker) { t.commit = p },
-		reopen: func() { t.actions = menu },
-	}
-	t.commit, t.message = cv.start(a, t.changeKey(n), &t.changes)
 }
 
 // Recheck compares the entry at path again in the background, once the
@@ -468,73 +426,18 @@ func (t *TreeScreen) startRechecks() {
 	}()
 }
 
-// startEdit edits the selected entry. The scan's lock must not be held, as
-// the entry is compared again afterwards.
-func (t *TreeScreen) startEdit() {
-	t.scan.Lock()
-	n := t.model.SelectedNode()
-	var sides [2]EditSide
-	var path string
-	if n != nil {
-		path = n.Path()
-		for i := range 2 {
-			sides[i] = EditSide{
-				Path: t.roots[i].Path(path), Rel: subPath(t.within[i], path),
-				Why: whyNotEditable(t.roots[i], n.Side(i == 1).Kind),
-			}
-		}
-	}
-	t.scan.Unlock()
-	if n == nil {
-		return
-	}
-	ed, why := t.app.Edit(sides, t.home, t.single, func(side int) { t.entryEdited(side, path) })
-	t.edit = ed
-	if why != nil {
-		t.app.ShowError(unableToEdit, why...)
-	}
-}
-
 // Key handles a key.
 func (t *TreeScreen) Key(k term.Key) bool {
 	t.message = ""
 	switch {
-	case t.edit != nil:
-		if !t.edit.Key(k) {
-			t.edit = nil
-		}
-		return true
-	case t.commit != nil:
-		if !t.commit.Key(t.last, k) {
-			t.commit = nil
-		}
-		return true
-	case t.opener != nil:
-		t.scan.Lock()
-		defer t.scan.Unlock()
-		if !t.openerKey(k) {
-			t.opener = nil
-		}
-		return true
-	case t.extractor != nil:
-		t.scan.Lock()
-		defer t.scan.Unlock()
-		if !t.extractorKey(k) {
-			t.extractor = nil
-		}
-		return true
-	case t.extracting != nil:
-		t.extractKey(k)
+	case t.entry.Key(k):
+		// The Actions popup or another popup on the entry took the key.
+		// None is open while Help or the Compare popup is.
 		return true
 	case t.help != nil:
 		return helpKey(&t.help, t.last, k)
 	case t.compare != nil:
 		t.compareKey(k)
-		return true
-	case t.actions != nil:
-		t.scan.Lock()
-		defer t.scan.Unlock()
-		t.actionKey(k)
 		return true
 	case t.filter != nil:
 		t.scan.Lock()
@@ -550,7 +453,7 @@ func (t *TreeScreen) Key(k term.Key) bool {
 		return true
 	}
 	if k == term.Rune('e') {
-		t.startEdit()
+		t.entry.startEdit()
 		return true
 	}
 	if k == term.Rune('c') && !t.single {
@@ -730,17 +633,17 @@ func (t *TreeScreen) treeKey(k term.Key) bool {
 	case k.Code == term.KeyEnter:
 		t.enter()
 	case k == term.Rune('a'):
-		t.openActions()
+		t.entry.openActions()
 	case k == term.Rune('o'):
-		t.startOpen()
+		t.entry.startOpen()
 	case k == term.Rune('x'):
-		t.startExtract(t.model.SelectedNode())
+		t.entry.startExtract(t.model.SelectedNode())
 	case k.Code == term.KeyEsc:
 		// Esc closes an action's result first, then ends a search, then
 		// clears the filter, then goes back.
 		switch {
-		case t.action != nil:
-			t.stopAction()
+		case t.entry.action != nil:
+			t.entry.stopAction()
 		case m.Search != "":
 			m.Search = ""
 		case m.Filtered:

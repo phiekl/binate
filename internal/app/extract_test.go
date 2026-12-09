@@ -104,12 +104,12 @@ func TestExtractProgress(t *testing.T) {
 	// Keys but Esc are held meanwhile.
 	ts.Key(term.Rune('j'))
 	ts.Key(term.Rune('a'))
-	if ts.actions != nil || ts.extracting == nil {
+	if ts.entry.actions != nil || ts.entry.extracting == nil {
 		t.Error("a key reached the tree while extracting")
 	}
 	ts.Key(term.Key{Code: term.KeyEsc})
 	close(gate)
-	for ts.extracting != nil {
+	for ts.entry.extracting != nil {
 		ts.Tick()
 		time.Sleep(time.Millisecond)
 	}
@@ -127,7 +127,7 @@ func TestExtractProgress(t *testing.T) {
 		t.Errorf("what was written not said:\n%s", got)
 	}
 	ts.Key(term.Rune('q'))
-	if ts.extracting != nil {
+	if ts.entry.extracting != nil {
 		t.Error("a key left the box open")
 	}
 }
@@ -159,7 +159,7 @@ func TestExtractBothStopped(t *testing.T) {
 	ts.Key(term.Key{Code: term.KeyEnter})
 	// Once the left is written, and the right's first read.
 	deadline := time.Now().Add(5 * time.Second)
-	for done, _ := ts.extracting.progress.Bytes(); done <= 1<<20; done, _ = ts.extracting.progress.Bytes() {
+	for done, _ := ts.entry.extracting.progress.Bytes(); done <= 1<<20; done, _ = ts.entry.extracting.progress.Bytes() {
 		if time.Now().After(deadline) {
 			t.Fatal("the right side not started")
 		}
@@ -167,7 +167,7 @@ func TestExtractBothStopped(t *testing.T) {
 	}
 	ts.Key(term.Key{Code: term.KeyEsc})
 	close(gate)
-	for ts.extracting != nil {
+	for ts.entry.extracting != nil {
 		ts.Tick()
 		time.Sleep(time.Millisecond)
 	}
@@ -205,8 +205,8 @@ func TestExtractOverlappingNames(t *testing.T) {
 	}
 	for _, text := range []string{"left/f", "left/./f/", "left/f/g", "left"} {
 		name(text)
-		if a.errTitle != unableToExtract || ts.extracting.box.Step != view.ExtractName {
-			t.Fatalf("%s: popup %q, step %v", text, a.errTitle, ts.extracting.box.Step)
+		if a.errTitle != unableToExtract || ts.entry.extracting.box.Step != view.ExtractName {
+			t.Fatalf("%s: popup %q, step %v", text, a.errTitle, ts.entry.extracting.box.Step)
 		}
 		a.key(term.Rune('x'))
 	}
@@ -215,7 +215,7 @@ func TestExtractOverlappingNames(t *testing.T) {
 	}
 	name("right/f")
 	deadline := time.Now().Add(5 * time.Second)
-	for ts.extracting.box.Step != view.ExtractDone {
+	for ts.entry.extracting.box.Step != view.ExtractDone {
 		if time.Now().After(deadline) {
 			t.Fatal("not done")
 		}
@@ -267,7 +267,7 @@ func TestExtractWriteFails(t *testing.T) {
 	ts.Key(term.Key{Code: term.KeyEnter})
 	ts.Key(term.Key{Code: term.KeyEnter})
 	deadline := time.Now().Add(5 * time.Second)
-	for ts.extracting != nil {
+	for ts.entry.extracting != nil {
 		if time.Now().After(deadline) {
 			t.Fatal("not done")
 		}
@@ -307,7 +307,7 @@ func TestExtractStoppedOnExit(t *testing.T) {
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
 	deadline := time.Now().Add(5 * time.Second)
-	for done, _ := ts.extracting.progress.Bytes(); done == 0; done, _ = ts.extracting.progress.Bytes() {
+	for done, _ := ts.entry.extracting.progress.Bytes(); done == 0; done, _ = ts.entry.extracting.progress.Bytes() {
 		if time.Now().After(deadline) {
 			t.Fatal("not started")
 		}
@@ -315,7 +315,7 @@ func TestExtractStoppedOnExit(t *testing.T) {
 	}
 	// The gate opened once stopping has canceled it, for the file not
 	// to be written whole first.
-	x := ts.extracting
+	x := ts.entry.extracting
 	cancel := x.cancel
 	x.cancel = func() {
 		cancel()
@@ -361,7 +361,7 @@ func TestExtractLongNames(t *testing.T) {
 	}
 	ts.Key(term.Key{Code: term.KeyEnter})
 	deadline := time.Now().Add(5 * time.Second)
-	for ts.extracting.box.Step != view.ExtractDone {
+	for ts.entry.extracting.box.Step != view.ExtractDone {
 		if time.Now().After(deadline) {
 			t.Fatal("not done")
 		}
@@ -415,8 +415,8 @@ func TestExtractNotFromItself(t *testing.T) {
 	for _, p := range []string{"ex/left", "ex/left/app/f"} {
 		selectPath(p)
 		ts.Key(term.Rune('x'))
-		if want := "nothing is extracted from the session's extract directory"; ts.extracting != nil || ts.message != want {
-			t.Errorf("%s: box %v, status %q, want %q", p, ts.extracting != nil, ts.message, want)
+		if want := "nothing is extracted from the session's extract directory"; ts.entry.extracting != nil || ts.message != want {
+			t.Errorf("%s: box %v, status %q, want %q", p, ts.entry.extracting != nil, ts.message, want)
 		}
 		ts.message = ""
 	}
@@ -445,7 +445,7 @@ func TestExtractInvalidName(t *testing.T) {
 	ts.Key(term.Rune('x'))
 	ts.Key(term.Key{Code: term.KeyEnter})
 	deadline := time.Now().Add(5 * time.Second)
-	for ts.extracting != nil && ts.extracting.box.Step != view.ExtractDone {
+	for ts.entry.extracting != nil && ts.entry.extracting.box.Step != view.ExtractDone {
 		if time.Now().After(deadline) {
 			t.Fatal("not done")
 		}

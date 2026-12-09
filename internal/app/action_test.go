@@ -39,19 +39,19 @@ func TestActions(t *testing.T) {
 		t.Helper()
 		selectPath(p)
 		ts.Key(term.Rune('a'))
-		if ts.actions == nil {
+		if ts.entry.actions == nil {
 			t.Fatal("a did not open the Actions popup")
 		}
 		// Outside git mode, without the commit actions, but with
 		// extracting.
-		if len(ts.actions.Rows) != len(actions)+1 {
-			t.Errorf("%d actions, want %d", len(ts.actions.Rows), len(actions)+1)
+		if len(ts.entry.actions.Rows) != len(actions)+1 {
+			t.Errorf("%d actions, want %d", len(ts.entry.actions.Rows), len(actions)+1)
 		}
 		ts.Key(term.Rune(key))
-		if ts.actions != nil {
+		if ts.entry.actions != nil {
 			t.Fatalf("%c left the Actions popup open", key)
 		}
-		for deadline := time.Now().Add(5 * time.Second); ts.actionRunning(); {
+		for deadline := time.Now().Add(5 * time.Second); ts.entry.actionRunning(); {
 			if time.Now().After(deadline) {
 				t.Fatal("the action did not finish")
 			}
@@ -98,7 +98,7 @@ func TestActions(t *testing.T) {
 	ts.Key(term.Key{Code: term.KeyEsc})
 	scr.Clear()
 	ts.Draw(scr)
-	if strings.Contains(scr.String(), sum[:8]) || ts.action != nil {
+	if strings.Contains(scr.String(), sum[:8]) || ts.entry.action != nil {
 		t.Errorf("Esc left the sum:\n%s", scr.String())
 	}
 
@@ -124,7 +124,7 @@ func TestActions(t *testing.T) {
 	ts.Key(term.Rune('k'))
 	scr.Clear()
 	ts.Draw(scr)
-	if strings.Contains(scr.String(), ls[:8]) || ts.action != nil {
+	if strings.Contains(scr.String(), ls[:8]) || ts.entry.action != nil {
 		t.Errorf("the result stayed after moving:\n%s", scr.String())
 	}
 
@@ -157,17 +157,17 @@ func TestActions(t *testing.T) {
 	// says why.
 	selectPath("dir")
 	ts.Key(term.Rune('a'))
-	if !ts.actions.Lines[2].Dim {
+	if !ts.entry.actions.Lines[2].Dim {
 		t.Error("SHA-256 not dimmed for a directory")
 	}
 	ts.Key(term.Key{Code: term.KeyEnter})
-	if ts.action != nil || ts.message != "SHA-256 needs a regular file on a side" {
+	if ts.entry.action != nil || ts.message != "SHA-256 needs a regular file on a side" {
 		t.Errorf("SHA-256 of a directory: message %q", ts.message)
 	}
 	// Esc closes the popup without running anything.
 	ts.Key(term.Rune('a'))
 	ts.Key(term.Key{Code: term.KeyEsc})
-	if ts.actions != nil || ts.action != nil {
+	if ts.entry.actions != nil || ts.entry.action != nil {
 		t.Error("Esc did not close the Actions popup")
 	}
 
@@ -188,7 +188,7 @@ func TestActions(t *testing.T) {
 	ts.statGen++
 	scr.Clear()
 	ts.Draw(scr)
-	if ts.action != nil {
+	if ts.entry.action != nil {
 		t.Error("the result stayed after the entry changed")
 	}
 }

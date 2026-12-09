@@ -109,8 +109,9 @@ type actionRun struct {
 const actionRefresh = 100 * time.Millisecond
 
 // runAction starts a on the selected entry n, waking the app as each side is done. The scan's lock must be held.
-func (t *TreeScreen) runAction(a *action, n *scan.Node) {
-	t.stopAction()
+func (e *entryActions) runAction(a *action, n *scan.Node) {
+	t := e.tree
+	e.stopAction()
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &actionRun{act: a, path: n.Path(), gen: t.statGen, cancel: cancel}
 	// Both sides are set up before either starts, as a side done at once
@@ -151,27 +152,27 @@ func (t *TreeScreen) runAction(a *action, n *scan.Node) {
 			}
 		}()
 	}
-	t.action = run
+	e.action = run
 }
 
 // stopAction drops the action's result, stopping it if it runs.
-func (t *TreeScreen) stopAction() {
-	if t.action != nil {
-		t.action.cancel()
-		t.action = nil
+func (e *entryActions) stopAction() {
+	if e.action != nil {
+		e.action.cancel()
+		e.action = nil
 	}
 }
 
 // actionResult returns what the action shows, or nil if none runs on
 // the selected entry n, dropping one for an entry no longer selected or
 // that may have changed since. The scan's lock must be held.
-func (t *TreeScreen) actionResult(n *scan.Node) *view.ActionResult {
-	run := t.action
+func (e *entryActions) actionResult(n *scan.Node) *view.ActionResult {
+	run := e.action
 	if run == nil {
 		return nil
 	}
-	if n == nil || n.Path() != run.path || t.statGen != run.gen {
-		t.stopAction()
+	if n == nil || n.Path() != run.path || e.tree.statGen != run.gen {
+		e.stopAction()
 		return nil
 	}
 	run.mu.Lock()
@@ -180,19 +181,20 @@ func (t *TreeScreen) actionResult(n *scan.Node) *view.ActionResult {
 }
 
 // actionRunning reports whether an action is still running.
-func (t *TreeScreen) actionRunning() bool {
-	if t.action == nil {
+func (e *entryActions) actionRunning() bool {
+	if e.action == nil {
 		return false
 	}
-	t.action.mu.Lock()
-	defer t.action.mu.Unlock()
-	return t.action.running > 0
+	e.action.mu.Lock()
+	defer e.action.mu.Unlock()
+	return e.action.running > 0
 }
 
 // openActions opens the Actions popup for the selected entry. The scan's
 // lock must be held.
-func (t *TreeScreen) openActions() {
-	n := t.model.SelectedNode()
+func (e *entryActions) openActions() {
+	t := e.tree
+	n := e.entry()
 	rows := make([]view.ActionRow, len(actions))
 	for i := range actions {
 		a := &actions[i]
@@ -212,40 +214,40 @@ func (t *TreeScreen) openActions() {
 		}
 		rows = append(rows, commitRows(ckey, t.single)...)
 	}
-	t.actions = view.NewActionPopup(rows)
+	e.actions = view.NewActionPopup(rows)
 }
 
 // actionKey handles a key in the Actions popup, as actionPopupKey says.
 // It closes the popup on Esc or once a row is chosen, and runs the chosen
 // row. The scan's lock must be held.
-func (t *TreeScreen) actionKey(k term.Key) {
-	p := t.actions
-	row, esc := actionPopupKey(p, t.last, k)
+func (e *entryActions) actionKey(k term.Key) {
+	p := e.actions
+	row, esc := actionPopupKey(p, e.last, k)
 	if esc || row >= 0 {
-		t.actions = nil
+		e.actions = nil
 	}
 	if row < 0 {
 		return
 	}
-	n := t.model.SelectedNode()
+	n := e.entry()
 	if row == len(actions) {
-		t.startExtract(n)
+		e.startExtract(n)
 		return
 	}
 	if i := row - len(actions) - 1; i >= 0 {
 		if why := p.Rows[row].Why; why != "" || n == nil {
-			t.message = cmp.Or(why, "nothing is selected")
+			*e.message = cmp.Or(why, "nothing is selected")
 			return
 		}
-		t.startCommit(commitActions[i], n, p)
+		e.startCommit(commitActions[i], n, func() { e.actions = p })
 		return
 	}
 	a := &actions[row]
-	if why := a.why(n, t.single); why != "" {
-		t.message = why
+	if why := a.why(n, e.tree.single); why != "" {
+		*e.message = why
 		return
 	}
-	t.runAction(a, n)
+	e.runAction(a, n)
 }
 
 // actionPopupKey handles the key k in p, a popup listing actions to

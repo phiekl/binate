@@ -89,76 +89,78 @@ type extraction struct {
 
 // startExtract extracts the selected entry n's sides that can be, asking
 // which if both can. The scan's lock must be held.
-func (t *TreeScreen) startExtract(n *scan.Node) {
+func (e *entryActions) startExtract(n *scan.Node) {
+	t := e.tree
 	if why := t.whyNotExtract(n); why != "" {
-		t.message = why
+		*e.message = why
 		return
 	}
 	can := t.extractSides(n)
 	if can[0] && can[1] {
 		p := n.Path()
-		t.extractor = view.NewExtractPopup(t.home, t.roots[0].Path(p), t.roots[1].Path(p))
+		e.extractor = view.NewExtractPopup(t.home, t.roots[0].Path(p), t.roots[1].Path(p))
 		return
 	}
-	t.askExtract(n, can)
+	e.askExtract(n, can)
 }
 
 // extractorKey handles a key while the Extract popup is open, as
 // sidePickerKey does, with x for both sides, and reports whether it's
 // still open. The sides chosen are asked where to extract. The scan's
 // lock must be held.
-func (t *TreeScreen) extractorKey(k term.Key) bool {
-	which, open := sidePickerKey(t.extractor, t.last, k, 'x')
+func (e *entryActions) extractorKey(k term.Key) bool {
+	which, open := sidePickerKey(e.extractor, e.last, k, 'x')
 	if which == noSide {
 		return open
 	}
-	if n := t.model.SelectedNode(); n != nil {
-		t.askExtract(n, [2]bool{which != 1, which != 0})
+	if n := e.entry(); n != nil {
+		e.askExtract(n, [2]bool{which != 1, which != 0})
 	}
 	return false
 }
 
 // askExtract asks where to extract the sides of n marked in which, the
 // left first.
-func (t *TreeScreen) askExtract(n *scan.Node, which [2]bool) {
-	x := &extraction{rel: n.Path(), roots: t.roots}
+func (e *entryActions) askExtract(n *scan.Node, which [2]bool) {
+	x := &extraction{rel: n.Path(), roots: e.tree.roots}
 	for i := range 2 {
 		if which[i] {
 			x.sides = append(x.sides, i)
 		}
 	}
-	t.extracting = x
-	t.askName()
+	e.extracting = x
+	e.askName()
 }
 
 // askName asks where to extract the side asked for. It offers the entry's
 // name inside a directory named after the side, as left/name. When a
 // single side is shown, it offers the entry's name on its own.
-func (t *TreeScreen) askName() {
-	x := t.extracting
+func (e *entryActions) askName() {
+	x := e.extracting
 	i := x.sides[x.cur]
 	side := sideNames[i]
 	name, title := view.EditRunes(side+"/"+path.Base(x.rel)), "Extract the "+side+" side"
-	if t.single {
+	if e.tree.single {
 		name, title = view.EditRunes(path.Base(x.rel)), "Extract"
 	}
 	x.box = &view.ExtractBox{
 		Step: view.ExtractName, Title: title,
-		From: x.roots[i].Path(x.rel), Home: t.home,
+		From: x.roots[i].Path(x.rel), Home: e.tree.home,
 		Name: &view.FilterBar{Query: name, Cursor: len(name)},
 	}
 }
 
 // extractKey handles a key while the Extract box is open. The scan's
 // lock need not be held.
-func (t *TreeScreen) extractKey(k term.Key) {
-	x := t.extracting
+func (e *entryActions) extractKey(k term.Key) {
+	t := e.tree
+	x := e.extracting
 	b := x.box
 	switch b.Step {
 	case view.ExtractOverwrite:
 		switch {
 		case k == term.Rune('y') || k == term.Rune('Y'):
-			t.nextExtract()
+			e.nextExtract()
 		case k == term.Rune('n') || k == term.Rune('N') || k.Code == term.KeyEsc:
 			b.Step = view.ExtractName
 		}
@@ -168,11 +170,11 @@ func (t *TreeScreen) extractKey(k term.Key) {
 		}
 	case view.ExtractDone:
 		// Any key closes it.
-		t.extracting = nil
+		e.extracting = nil
 	case view.ExtractName:
 		switch {
 		case k.Code == term.KeyEsc:
-			t.extracting = nil
+			e.extracting = nil
 		case k.Code == term.KeyEnter:
 			name, err := extract.Clean(view.EditText(b.Name.Query))
 			if err != nil {
@@ -195,7 +197,7 @@ func (t *TreeScreen) extractKey(k term.Key) {
 			case taken:
 				b.Step = view.ExtractOverwrite
 			default:
-				t.nextExtract()
+				e.nextExtract()
 			}
 		case k.Code == term.KeyTab || k == term.Ctrl('r'):
 			// The filter's modes mean nothing here.
@@ -216,10 +218,11 @@ func overlaps(a, b string) bool {
 
 // nextExtract asks where to extract the next side, or once all are named,
 // extracts them in the background, as the box shows.
-func (t *TreeScreen) nextExtract() {
-	x := t.extracting
+func (e *entryActions) nextExtract() {
+	t := e.tree
+	x := e.extracting
 	if x.cur++; x.cur < len(x.sides) {
-		t.askName()
+		e.askName()
 		return
 	}
 	dir := t.app.Extract
@@ -280,8 +283,9 @@ func (t *TreeScreen) nextExtract() {
 // extractTick follows the extraction running, if any: its progress, and
 // once it ended, what it wrote, or why it failed. It reports whether one
 // still runs.
-func (t *TreeScreen) extractTick() bool {
-	x := t.extracting
+func (e *entryActions) extractTick() bool {
+	t := e.tree
+	x := e.extracting
 	if x == nil || x.box.Step != view.ExtractRunning {
 		return false
 	}
@@ -296,10 +300,10 @@ func (t *TreeScreen) extractTick() bool {
 	t.app.stopExtract = nil
 	switch {
 	case errors.Is(x.err, context.Canceled):
-		t.extracting = nil
-		t.message = "extracting stopped, and what it wrote removed"
+		e.extracting = nil
+		*e.message = "extracting stopped, and what it wrote removed"
 	case x.err != nil:
-		t.extracting = nil
+		e.extracting = nil
 		removed := fmt.Sprintf("What was written of the %s side is removed.", sideNames[x.failing])
 		if t.single {
 			removed = "What was written is removed."

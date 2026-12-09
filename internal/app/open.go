@@ -77,8 +77,9 @@ const unableToOpenSides = "Unable to open"
 // startOpen opens the selected entry n's sides that are directories or
 // files, each read as an archive, as the sides of a comparison of their
 // own, asking which if both are. The scan's lock must be held.
-func (t *TreeScreen) startOpen() {
-	n := t.model.SelectedNode()
+func (e *entryActions) startOpen() {
+	t := e.tree
+	n := e.entry()
 	if n == nil {
 		return
 	}
@@ -90,9 +91,9 @@ func (t *TreeScreen) startOpen() {
 	switch {
 	case can[0] && can[1]:
 		path := n.Path()
-		t.opener = view.NewOpenPopup(t.home, t.roots[0].Path(path), t.roots[1].Path(path))
+		e.opener = view.NewOpenPopup(t.home, t.roots[0].Path(path), t.roots[1].Path(path))
 	case can[0] || can[1]:
-		t.open(n, can)
+		e.open(n, can)
 	default:
 		t.app.ShowError(unableToOpenSides, whyNotOpenable(n, t.single)...)
 	}
@@ -126,23 +127,24 @@ func whyNotOpenable(n *scan.Node, single bool) []string {
 // sidePickerKey does, with o for both sides, and reports whether it's
 // still open. The sides chosen are opened. The scan's lock must be
 // held.
-func (t *TreeScreen) openerKey(k term.Key) bool {
-	which, open := sidePickerKey(t.opener, t.last, k, 'o')
+func (e *entryActions) openerKey(k term.Key) bool {
+	which, open := sidePickerKey(e.opener, e.last, k, 'o')
 	if which == noSide {
 		return open
 	}
-	if n := t.model.SelectedNode(); n != nil {
-		t.open(n, [2]bool{which != 1, which != 0})
+	if n := e.entry(); n != nil {
+		e.open(n, [2]bool{which != 1, which != 0})
 	}
 	return false
 }
 
 // open opens the sides of n marked in which as the sides of a comparison
-// of its own, opened over the tree, each side not opened as it is: a
+// of its own, opened over the host, each side not opened as it is: a
 // directory as itself, and a regular file read as an archive, while a
 // screen shows how far, unless read before and unchanged since. The
 // scan's lock must be held.
-func (t *TreeScreen) open(n *scan.Node, which [2]bool) {
+func (e *entryActions) open(n *scan.Node, which [2]bool) {
+	t := e.tree
 	path := n.Path()
 	roots, within := t.roots, t.within
 	// at are where the directories opened are in this tree.
@@ -198,14 +200,14 @@ func (t *TreeScreen) open(n *scan.Node, which [2]bool) {
 		}
 	}
 	if files == [2]source.File{} {
-		t.app.Main = t.opened(withModes(roots, archives), within, at, archives)
+		t.app.Main = e.opened(withModes(roots, archives), within, at, archives)
 		// Shown again, as when they were read.
 		if title, texts := warningTexts(archiveWarnings(roots, archives), t.single); title != "" {
 			t.app.ShowError(title, texts...)
 		}
 		return
 	}
-	t.readOpened(roots, within, at, archives, files, names, keys)
+	e.readOpened(roots, within, at, archives, files, names, keys)
 }
 
 // withModes returns roots, those of archives opened, as marked in
@@ -234,7 +236,8 @@ func withModes(roots [2]source.Root, archives [2]bool) [2]source.Root {
 // tree of roots with them, of which archives are archives opened, read
 // now or before, and the others directories opened at at, or kept. Those
 // read are kept as keys, even if the other fails, or reading is canceled.
-func (t *TreeScreen) readOpened(roots [2]source.Root, within, at [2]string, archives [2]bool, files [2]source.File, names [2]string, keys [2]archiveKey) {
+func (e *entryActions) readOpened(roots [2]source.Root, within, at [2]string, archives [2]bool, files [2]source.File, names [2]string, keys [2]archiveKey) {
+	t := e.tree
 	var (
 		progress [2]archive.Progress
 		sizes    [2]int64
@@ -307,12 +310,12 @@ func (t *TreeScreen) readOpened(roots [2]source.Root, within, at [2]string, arch
 					roots[i] = root
 				}
 			}
-			return t.opened(withModes(roots, archives), within, at, archives)
+			return e.opened(withModes(roots, archives), within, at, archives)
 		},
 		Warnings: func() [2][]string { return archiveWarnings(roots, archives) },
 		Back: func() {
 			keep()
-			t.app.Main = t
+			e.back()
 		},
 		Cancel: func() { once.Do(func() { close(stop) }) },
 	})
@@ -340,23 +343,22 @@ type gitModer interface {
 	SetGitModes()
 }
 
-// opened returns the tree comparing roots, opened from this one, which
-// going back returns to. It compares what this one does, and what it was
-// asked to but its sides don't record, or nothing if that is nothing. Of
-// roots, archives are archives opened, and the others directories opened
-// at at in this one, or its own sides, at "". An entry edited there is
-// compared again here, where it is on the side edited, which can't be an
-// archive.
-func (t *TreeScreen) opened(roots [2]source.Root, within, at [2]string, archives [2]bool) *TreeScreen {
+// opened returns the tree comparing roots, opened from the tree e acts
+// on, and going back to the host. It compares what that tree does, and
+// what it was asked to but its sides don't record, or nothing if that is
+// nothing. Of roots, archives are archives opened, and the others
+// directories opened at at in that tree, or its own sides, at "". An entry
+// edited there is compared again in that tree, where it is on the side
+// edited, which can't be an archive.
+func (e *entryActions) opened(roots [2]source.Root, within, at [2]string, archives [2]bool) *TreeScreen {
+	t := e.tree
 	opts := t.opts
 	opts.Compare = recorded(opts.Compare&^scan.None|t.asked&t.unrecorded, 0)
 	return NewTreeScreen(t.app, TreeConfig{
 		Styles: t.styles, Home: t.home,
 		Left: roots[0], Right: roots[1], Within: within,
 		Options: opts, Context: t.context, Single: t.single,
-		Back: func() {
-			t.app.Main = t
-		},
+		Back: e.back,
 		Edited: func(side int, rel string) {
 			if !archives[side] {
 				t.entryEdited(side, subPath(at[side], rel))

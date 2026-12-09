@@ -73,13 +73,13 @@ func TestOpenDirectories(t *testing.T) {
 
 	selectPath(t, ts, "a")
 	ts.Key(term.Rune('o'))
-	if ts.opener == nil || ts.opener.Lines[0].Text != view.OpenTitle || ts.opener.Side() != view.BothSides {
-		t.Fatalf("o on two directories: popup %+v", ts.opener)
+	if ts.entry.opener == nil || ts.entry.opener.Lines[0].Text != view.OpenTitle || ts.entry.opener.Side() != view.BothSides {
+		t.Fatalf("o on two directories: popup %+v", ts.entry.opener)
 	}
 	ts.Key(term.Rune('o'))
 	opened := mainTree(t, a)
-	if got, want := rootPaths(opened), [2]string{filepath.Join(left, "a"), filepath.Join(right, "a")}; got != want || ts.opener != nil {
-		t.Errorf("both opened: sides %q, want %q, popup %v", got, want, ts.opener)
+	if got, want := rootPaths(opened), [2]string{filepath.Join(left, "a"), filepath.Join(right, "a")}; got != want || ts.entry.opener != nil {
+		t.Errorf("both opened: sides %q, want %q, popup %v", got, want, ts.entry.opener)
 	}
 	if opened.within != [2]string{"a", "a"} {
 		t.Errorf("both opened: within %q", opened.within)
@@ -109,8 +109,8 @@ func TestOpenDirectories(t *testing.T) {
 	}
 	ts.Key(term.Rune('o'))
 	ts.Key(term.Key{Code: term.KeyEsc})
-	if ts.opener != nil || a.Main != Screen(ts) {
-		t.Errorf("Esc in the popup: popup %v, main %T", ts.opener, a.Main)
+	if ts.entry.opener != nil || a.Main != Screen(ts) {
+		t.Errorf("Esc in the popup: popup %v, main %T", ts.entry.opener, a.Main)
 	}
 
 	// Directories of different names, each on one side, are opened one
@@ -118,8 +118,8 @@ func TestOpenDirectories(t *testing.T) {
 	selectPath(t, ts, "rel-1")
 	ts.Key(term.Rune('o'))
 	first := mainTree(t, a)
-	if got, want := rootPaths(first), [2]string{filepath.Join(left, "rel-1"), right}; got != want || ts.opener != nil {
-		t.Fatalf("one side opened: sides %q, want %q, popup %v", got, want, ts.opener)
+	if got, want := rootPaths(first), [2]string{filepath.Join(left, "rel-1"), right}; got != want || ts.entry.opener != nil {
+		t.Fatalf("one side opened: sides %q, want %q, popup %v", got, want, ts.entry.opener)
 	}
 	first.Key(term.Rune('*'))
 	selectPath(t, first, "rel-2")
