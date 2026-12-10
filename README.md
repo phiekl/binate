@@ -6,39 +6,53 @@ SPDX-License-Identifier: MIT
 
 # binate
 
-binate compares directory trees side by side in the terminal. Either side can
-be a directory on disk, a git revision, the git index or work tree, a tar or
-zip archive, a Linux initrd, a unified kernel image (UKI), an EROFS image, a
-FAT file system, an ISO 9660 image or a disk image.
-It highlights differences in file contents and metadata and shows text changes
-line by line.
+binate compares directory trees side by side in the terminal, highlighting
+differences in file contents and metadata, and showing text changes line by
+line.
 
-Open a subdirectory or nested archive as a comparison of its own, follow a file
-through its git history, or extract selected entries to disk.
+Each side can be one of the following:
+
+- a directory on disk
+- a git revision, index or work tree
+- a tar or zip archive
+- a Linux initrd/initramfs cpio archive
+- a unified kernel image (UKI)
+- a GPT/MBR partitioned disk image
+- an ISO 9660 image
+- a FAT file system
+- an EROFS image
+
+A subdirectory or a nested archive can be opened as a comparison of its own.
+For instance, open a disk image, then its EFI System Partition, then a UKI and
+finally its initrd.
+
+Files displayed in the tree can be extracted and opened in an external text
+editor.
 
 ## Features
 
 ### Parallel tree comparison
 
 Both trees are scanned in parallel, and entries are paired by name. A mark
-between the two sides indicates differences in contents, mode, owner, mtime or
-type, or shows that an entry exists on only one side. You choose which
-differences matter, and `-q` compares by size and mtime instead of reading file
-contents.
+between the two sides shows whether an entry differs in contents, mode, owner,
+mtime or type, or exists on only one side. The various types of differences to
+count are configurable.
 
-Each entry is compared according to its type. Regular files are compared by
-their contents, symlinks by their targets, block and character devices by their
-major and minor numbers, and FIFOs and sockets by their type. Symlinks in the
-trees are never followed, and special files in them are never opened.
+Aside from the metadata, each entry is compared according to its type:
+
+- Regular files are compared by their contents, or only by size and mtime in
+  an optional quick scan mode.
+- Symlinks are compared by their targets and are never followed.
+- Block and character devices are compared by their major and minor numbers.
+- FIFOs and sockets are compared by their type.
+
+Panels under each side show the selected entry's details with differences
+highlighted. A preview shows the first differences between two files.
 
 <img src="doc/screenshots/tree.gif"
      alt="binate jumps between differences in two directory trees and shows
           the sshd_config preview, a file mode change, and an added file"
      width="800">
-
-Panels under each side show the selected entry's details and highlight
-differences. A preview shows the first differences between the selected files
-before you open the diff view.
 
 ### File diffing
 
@@ -63,28 +77,26 @@ tree.
 
 ### Native git object reader
 
-Use `-g`, or run binate as `agitate`, to compare two revisions or trees within
-them. Data is read directly from the repository without running git or checking
-anything out. Files are compared by their object IDs without reading their
-contents. Two revisions of Linux compare in about 0.2 seconds.
+Use `-g`, or run binate as `agitate`, to compare git revisions or subtrees.
+Repositories are read directly without running `git` or modifying the work
+tree.
 
-Give `.` on either side to compare a revision with the work tree on disk.
-The right side defaults to the work tree, and the left defaults to `HEAD`.
-binate starts at the repository's top and includes tracked files and untracked
-files that git's ignore rules allow. Each of them shows its status, as
-`git status --short` does, with `A`, `M`, `D` and `??` telling what is staged,
-what isn't and what is untracked.
+Either side can be a git revision or the index, and one of them a work tree:
 
-Give `:` for the index, which holds what is staged. `agitate --cached` compares
-`HEAD` with the index, as `git diff --cached` does, and `agitate :` compares the
-index with the work tree, as `git diff` does.
+- A revision, such as `HEAD~3`, `main` or `v1.0`. The left side defaults to
+  `HEAD`.
+- `.` for the work tree, which is the right side's default. It holds tracked
+  files and the untracked files that git's ignore rules allow, each with its
+  status in the `git status --short` format.
+- `:` for the index, which holds what is staged. `agitate --cached` compares
+  `HEAD` with the index, as `git diff --cached` does, and `agitate :` compares
+  the index with the work tree, as `git diff` does.
 
-The panels on both sides show the commit that last changed each entry. Press
-`Enter`, then `g`, to open the **Git** submenu. You can show the commit message
-or a summary of the files it changed, or compare the trees before and after the
-commit side by side. The panels in those trees again show each entry's last
-commit. Repeating this follows a file back through its history, one change at
-a time. `Esc` goes back a step.
+The panels show the commit that last changed each entry. Press `Enter` to reach
+the main menu, and within the **Git** submenu there are options to display the
+related commit's message or changed files, or to compare the trees before and
+after it. Repeating this follows a file back through its history one change at
+a time, and `Esc` goes back a step.
 
 <img src="doc/screenshots/git.gif"
      alt="binate compares Linux revisions, then shows a file's last commit
@@ -93,41 +105,30 @@ a time. `Esc` goes back a step.
 
 ### Archives, initrds and images
 
-Use `tar:archive` or `zip:archive` on either side to compare an archive with a
-directory, a git revision or another archive. Tar archives can be uncompressed
-or compressed with gzip, bzip2, xz, lzma, zstd or lz4. Use `cpio:initrd` to
-compare an initrd as Linux unpacks it at boot. binate supports uncompressed cpio
-archives and the compression formats Linux supports for initrds. Use
-`cpio:initrd@1` to show only the second archive. Use `uki:image.efi` to compare
-a unified kernel image by its stub and sections, with initrds left packed for
-**Open** in the menu to open. Use `erofs:system.img` to compare an EROFS image
-as Linux mounts it, compressed or not. Use `disk:disk.img` to compare the
-partitions of a disk image with a GPT or MBR. The tree shows each partition's
-type. Choose **Open** in a partition's menu to open the archive, EROFS image,
-FAT file system or ISO 9660 image it contains. Use `fat:esp.img` to compare a
-FAT12, FAT16 or FAT32 image, such as a copy of an ESP (EFI system partition).
-Use `iso:install.iso` to compare a CD or DVD image with its Rock Ridge or Joliet
-names. Use a pipe or process substitution to compare a tree from another host or
-a container without first saving the archive to a file.
+Compare different archives or images with each other, or with another directory
+or git revision.
 
-binate uses the metadata recorded in each archive. For formats such as tar
-and zip, it stores file contents in an unnamed temporary file in `TMPDIR`
-(default `/tmp`). It reads disk partitions, FAT files and most ISO 9660 files
-directly from their images. It decompresses zisofs files into the temporary
-file. It also copies ISO 9660 files there if tracking their locations would
-exceed the image's 64 MiB metadata budget. If an image comes from a pipe,
-binate copies the whole image to the temporary file first. Run binate as
-`imaginate` to detect formats automatically and omit the prefixes, or as
-`spectate` to show a single directory, archive or image on its own instead of
-comparing two.
+On the `binate` command line, a prefix is used to specify the format:
 
-Append `:path` to an archive argument to compare a directory inside it, as in
-`tar:app-1.0.tar.gz:app-1.0`. The path can also name a nested archive.
+- `cpio:initrd` reads an initrd as Linux unpacks it at boot, with the same
+  compression Linux supports. `cpio:initrd@1` shows only its second archive.
+- `disk:disk.img` shows the partitions of a GPT or MBR disk image.
+- `erofs:system.img` reads an EROFS image as Linux mounts it, compressed or not.
+- `fat:esp.img` reads a FAT12, FAT16 or FAT32 image, such as a copy of an EFI
+  system partition.
+- `iso:install.iso` reads a CD or DVD image with its Rock Ridge or Joliet names.
+- `tar:archive` reads a tar archive, uncompressed or compressed with gzip,
+  bzip2, xz, lzma, zstd or lz4.
+- `uki:image.efi` reads a unified kernel image by its stub and sections, with
+  its initrds left packed.
+- `zip:archive` reads a zip archive.
 
-Choose **Open** in the menu (`o`) on a directory or an archive to open it as a
-comparison of its own, on either side or both, and press `Esc` to go back. An
-archive inside an archive opens the same way, and a release tarball's versioned
-top directory can be compared with the other release's directly.
+Formats are auto-detected by running binate as `imaginate`. To open an archive
+(or a directory) on its own without comparison, run binate as `spectate`.
+
+Append `:path` to compare a directory or nested archive inside an archive, as in
+`tar:app-1.0.tar.gz:app-1.0`. The same thing can be done interactively via the
+**Open** main menu option within binate.
 
 <img src="doc/screenshots/archives.gif"
      alt="binate opens the EFI System Partition in two GPT disk images,
@@ -135,30 +136,37 @@ top directory can be compared with the other release's directly.
           change to initrd-release"
      width="800">
 
-Choose **Extract** in the menu (`x`) to copy entries from an archive, a git
-revision or a directory. By default, each session writes its output to a new
-private directory in `TMPDIR`. If you extract anything, binate prints the
-directory's path on exit.
-Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to extract into a directory of
-your own instead, where each session gets a subdirectory under a directory
-named for the two sides.
+### Extraction and editing
+
+The **Extract** option in the main menu extracts entries from within an archive
+(but also from git revisions and plain directories). Each session writes into a
+new private directory in `$TMPDIR`, and binate prints its path on exit if
+anything was extracted.
+
+Give `--extract-dir` or set `BINATE_EXTRACT_DIR` to extract into an existing
+directory instead, where extracted files will be extracted into unique session
+subdirectories.
+
+The **Edit** option in the main menu opens a file with the program specified in
+`$VISUAL` or `$EDITOR`. Files in archives and on git sides open as read-only
+copies.
 
 ### Read-only, escaped output and Landlock sandbox
 
-binate never changes files itself, except to extract entries into the session's
-directory. Choose **Edit** in the menu (`e`) to open a file in your editor.
-Files in archives and on Git sides open as read-only copies.
-Control characters, bidi overrides and invisible characters in names and
-contents are shown escaped, never sent to the terminal. Landlock prevents the
-process that reads files from writing files elsewhere or running programs, and
-restricts network access. With `-g`, it also prevents reads outside the
-repository. A seccomp filter keeps that process from typing into the terminal as
-if from the keyboard, which Landlock doesn't cover.
+- binate never changes files itself, except to extract entries into its session
+  directory.
+- Files are read by a separate process that is isolated using Landlock, which
+  restricts file system access, program execution and networking (depending on
+  kernel version support).
+- A seccomp filter keeps that process from typing into the terminal as if from
+  the keyboard, which Landlock doesn't cover.
+- Control characters, bidi overrides and invisible characters in names and
+  contents are shown escaped and never sent to the terminal.
 
-### Editor and terminal integration
+### Colours
 
-binate opens your `$VISUAL` or `$EDITOR`, and follows the terminal's palette,
-with colours changed through `BINATE_COLORS` or turned off with `NO_COLOR`.
+Text and difference markers use the terminal's ANSI colours by default. Change
+their colours through `BINATE_COLORS`, or turn them off with `NO_COLOR`.
 
 ## Examples
 
@@ -181,48 +189,22 @@ Show everything in a directory as added, by comparing it with nothing:
 $ binate /dev/null ~/project
 ```
 
-Compare two branches of the git repository you're in:
+Compare git revisions with `-g`, or by running binate as `agitate`. The left
+side defaults to `HEAD` and the right side to the work tree. A `git:` side
+compares a revision with any directory, without `-g`.
 
 ```
-$ binate -g main feature
-```
-
-Compare `HEAD` with the work tree, from anywhere in the repository:
-
-```
-$ binate -g
-```
-
-Give one revision to compare it with the work tree, as in `agitate main`.
-
-Compare the tag `v1.0` with `HEAD` in the repository at `~/src/project`:
-
-```
-$ binate -g -C ~/src/project v1.0 HEAD
-```
-
-When invoked as `agitate`, binate needs no `-g`. Compare `HEAD~3` with `HEAD`:
-
-```
-$ agitate HEAD~3 HEAD
-```
-
-Compare `main` of another repository with the work tree of the one you're in,
-or the `HEAD` of two other repositories:
-
-```
-$ agitate ~/src/fork@main
-$ agitate ~/src/a@ ~/src/b@
-```
-
-Without `-g`, a `git:` side compares a revision with any directory:
-
-```
+$ binate -g                              # HEAD with the work tree
+$ binate -g main feature                 # two branches
+$ agitate main                           # main with the work tree
+$ agitate -C ~/src/project v1.0 HEAD     # v1.0 with HEAD in another repo
+$ agitate ~/src/fork@main                # a fork's main with the work tree
+$ agitate ~/src/a@ ~/src/b@              # the HEAD of two other repositories
 $ binate git:~/src/project@v1.0 /mnt/project
 ```
 
 Compare a release archive with its source tree or compare a remote host's
-`/etc` with your local copy:
+`/etc` with a local copy:
 
 ```
 $ binate tar:app-1.0.tar.gz ~/src/app
@@ -230,10 +212,12 @@ $ binate zip:app-1.0.zip ~/src/app
 $ binate tar:<(ssh host tar -C /etc -c .) /etc
 ```
 
-Compare the initrds of two kernels:
+Compare the initrds of two kernels, using either `binate` or `imaginate` (for
+automatic format detection):
 
 ```
 $ binate cpio:/boot/initrd.img-6.1 cpio:/boot/initrd.img-6.6
+$ imaginate /boot/initrd.img-6.1 /boot/initrd.img-6.6
 ```
 
 Compare the stubs, command lines and other sections of two unified kernel
@@ -241,9 +225,10 @@ images:
 
 ```
 $ binate uki:/boot/efi/EFI/Linux/old.efi uki:/boot/efi/EFI/Linux/new.efi
+$ imaginate /boot/efi/EFI/Linux/old.efi /boot/efi/EFI/Linux/new.efi
 ```
 
-Compare two EROFS images, as of two releases of a system:
+Compare two EROFS images:
 
 ```
 $ binate erofs:system-1.0.erofs erofs:system-1.1.erofs
@@ -253,12 +238,6 @@ Compare the EROFS root file systems in partition `p2` of two disk images:
 
 ```
 $ binate disk:disk-1.0.img:p2 disk:disk-1.1.img:p2
-```
-
-Compare two EFI system partitions, each at `p1` in its disk image:
-
-```
-$ binate disk:disk-1.0.img:p1 disk:disk-1.1.img:p1
 ```
 
 Compare a tarball and a zip archive with automatic format detection:
@@ -285,11 +264,11 @@ list command-line options. [binate(1)](doc/binate.1.md) summarises both, and the
 
 ## Requirements
 
-binate requires Linux with /proc mounted, and a terminal. Sandbox protection
-depends on the kernel, and network restrictions are partial. Without Landlock,
-binate runs unprotected. `-v` reports the Landlock ABI in effect; see the
-[manual](doc/manual.md#landlock) for the restrictions each ABI provides.
-
+binate requires a terminal and Linux running on x86-64 or arm64, with `/proc`
+mounted. Sandbox protection depends on the currently running kernel. Without
+Landlock support, binate runs unprotected. `-v` reports the Landlock ABI in
+effect, and the [manual](doc/manual.md#landlock) lists the restrictions each
+ABI provides.
 
 ## Building and testing
 
@@ -303,33 +282,32 @@ staticcheck ./...
 ```
 
 The build targets x86-64-v3 CPUs (roughly 2013 and later) by default.
-`make GOAMD64=v1` can be used for older CPUs. binate needs a 64-bit platform, as
-x86-64 or arm64, and a 32-bit build stops with an error saying so. Install
-`agitate`, `imaginate` and `spectate` as symlinks to `binate`, as in the build
-directory. Use `agitate` to compare git revisions without `-g`, `imaginate` to
-compare archives and images without `cpio:`, `disk:`, `erofs:`, `fat:`, `iso:`,
-`tar:`, `uki:` or `zip:`, and `spectate` to show one of them on its own.
+`make GOAMD64=v1` can be used for older CPUs. Install `agitate`, `imaginate` and
+`spectate` as symlinks to `binate`, as in the build directory.
 
 `make man` builds binate(1) from [doc/binate.1.md](doc/binate.1.md) and
-binate-manual(7) from [doc/manual.md](doc/manual.md). It links the corresponding
-`agitate`, `imaginate` and `spectate` man pages to them.
-Install [go-md2man](https://github.com/cpuguy83/go-md2man) with your package
-manager or run `go install github.com/cpuguy83/go-md2man/v2@v2.0.7`.
-Read the results with `man -l build/man/binate.1` and
-`man -l build/man/binate-manual.7`. A page's
+binate-manual(7) from [doc/manual.md](doc/manual.md). It links the
+corresponding `agitate`, `imaginate` and `spectate` man pages to them. Install
+[go-md2man](https://github.com/cpuguy83/go-md2man) with a package manager or
+run `go install github.com/cpuguy83/go-md2man/v2@v2.0.7`. Read the results with
+`man -l build/man/binate.1` and `man -l build/man/binate-manual.7`. A page's
 footer date defaults to the last commit date of its Markdown source. Set
 `MAN_DATE=YYYY-MM-DD` when building without git metadata.
 
-binate has no TUI library: the terminal layer is written on `golang.org/x/term`
-and `golang.org/x/sys`. `go-landlock` provides the sandbox. For archive
-decompression, binate uses `pxy.se/go/compress` for bzip2, xz, lzma, zstd and
-lz4, and Go's standard library for deflate and gzip. binate uses
-`pxy.se/go/initrd` to read initrds, including archives compressed with lzo,
-`pxy.se/go/uki` to read UKIs, `pxy.se/go/erofs` to read EROFS images,
-`pxy.se/go/fatfs` to read FAT file systems, `pxy.se/go/iso9660` to read
-ISO 9660 images and `pxy.se/go/diskpart` to read partition tables. The line
-diff is Go's `internal/diff`, changed to return line operations
-(BSD-3-Clause, see [LICENSES](LICENSES)).
+binate has no TUI library, and builds on these packages:
+
+- `golang.org/x/term` and `golang.org/x/sys` carry the terminal layer.
+- `go-landlock` provides the sandbox.
+- `pxy.se/go/compress` decompresses bzip2, xz, lzma, zstd and lz4. Go's standard
+  library handles deflate and gzip.
+- `pxy.se/go/initrd` reads initrds, including archives compressed with lzo.
+- `pxy.se/go/uki` reads UKIs.
+- `pxy.se/go/erofs` reads EROFS images.
+- `pxy.se/go/fatfs` reads FAT file systems.
+- `pxy.se/go/iso9660` reads ISO 9660 images.
+- `pxy.se/go/diskpart` reads partition tables.
+- The line diff is Go's `internal/diff`, changed to return line operations
+  (BSD-3-Clause, see [LICENSES](LICENSES)).
 
 See [doc/CONTRIBUTING.md](doc/CONTRIBUTING.md) for conventions and
 [doc/testing.md](doc/testing.md) for what the tests cover.
