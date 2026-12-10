@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -400,8 +401,27 @@ func (p *parent) run(in inputs) int {
 			return fail("passing the extract directory: %v", err)
 		}
 	}
+	editFD := -1
+	var editCopy func(string) error
+	if len(p.editor) > 0 {
+		copyFile, err := newEditCopy()
+		if err != nil {
+			cli.Warn(p.log, "read-only editing is off", "error", err)
+		} else {
+			defer os.RemoveAll(filepath.Dir(copyFile.Name()))
+			defer copyFile.Close()
+			dup, err := unix.FcntlInt(copyFile.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+			if err != nil {
+				return fail("passing the temporary edit file: %v", err)
+			}
+			if editFD, err = files.add(os.NewFile(uintptr(dup), "edit copy")); err != nil {
+				return fail("passing the temporary edit file: %v", err)
+			}
+			editCopy = func(name string) error { return p.editStagedCopy(copyFile, name) }
+		}
+	}
 	cmd.ExtraFiles = files.files
-	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d,%d,%s", childEnv, sockFD, extractFD, in.encode()))
+	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d,%d,%d,%s", childEnv, sockFD, extractFD, editFD, in.encode()))
 
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
@@ -424,11 +444,12 @@ func (p *parent) run(in inputs) int {
 	}()
 
 	sup := &supervise.Parent{
-		Left:    target(in.left),
-		Right:   target(in.right),
-		Screen:  p.setScreen,
-		Edit:    p.edit,
-		Suspend: p.suspend,
+		Left:     target(in.left),
+		Right:    target(in.right),
+		Screen:   p.setScreen,
+		Edit:     p.edit,
+		EditCopy: editCopy,
+		Suspend:  p.suspend,
 	}
 	served := make(chan error, 1)
 	go func() { served <- sup.Serve(ours) }()

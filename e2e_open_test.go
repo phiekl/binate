@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,79 @@ import (
 
 	"pxy.se/go/binate/internal/ptytest"
 )
+
+// TestEditArchiveCopies checks the read-only editor copy from a tree and
+// from a file view inside a nested archive, with extraction turned off.
+func TestEditArchiveCopies(t *testing.T) {
+	const first = "the outer file is longer\n"
+	const second = "nested\n"
+	inner := writeFiles(t, map[string]string{"b.txt": second})
+	outer := writeFiles(t, map[string]string{"a.txt": first})
+	writeFile(t, filepath.Join(outer, "inner.tar.gz"), gzipped(t, tarOf(t, inner, nil)))
+	data := zipOf(t, outer, nil)
+	archive := writeFile(t, filepath.Join(t.TempDir(), "outer.zip"), data)
+	tmp := t.TempDir()
+	e := newFakeEditor(t)
+	e.do("inspect")
+	cmd := spectate(t, "--extract-dir", "", archive)
+	cmd.Env = append(cmd.Env, "TMPDIR="+tmp, "VISUAL="+filepath.Join(e.dir, "edit"))
+	pt, offset := startSpectate(t, cmd)
+	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
+	checkEdit := func(name, contents string, replace bool) {
+		t.Helper()
+		chooseInMenu(t, pt, offset, "")
+		screen("Edit (read-only)")
+		start := len(pt.Output())
+		pt.Write("e")
+		offset = pt.Wait(start, "editor ready")
+		log := e.log()
+		if len(log) == 0 {
+			t.Fatal("the editor did not log its argument")
+		}
+		copyFile := log[len(log)-1]
+		info, err := os.Stat(copyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Ext(copyFile) != filepath.Ext(name) || info.Mode().Perm() != 0o400 {
+			t.Errorf("the editor opened %s with mode %v", copyFile, info.Mode())
+		}
+		if got, err := os.ReadFile(copyFile); err != nil || string(got) != contents {
+			t.Errorf("the editor opened %q, want %q (error %v)", got, contents, err)
+		}
+		if replace {
+			// Simulate a forced save by renaming a new file into place.
+			newFile := writeFile(t, copyFile+".new", []byte("replacement\n"))
+			if err := os.Rename(newFile, copyFile); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pt.Write("\r")
+		offset = pt.Wait(offset, enterScreen)
+		if _, err := os.Stat(copyFile); !os.IsNotExist(err) {
+			t.Errorf("editor copy after exit: %v", err)
+		}
+	}
+	screen("a.txt")
+	checkEdit("a.txt", first, true)
+	pt.Write("/inner\r")
+	chooseInMenu(t, pt, offset, "o")
+	screen("b.txt")
+	chooseInMenu(t, pt, offset, "v")
+	screen("[1 line]")
+	checkEdit("b.txt", second, false)
+	screen("[1 line]")
+	quit(t, pt, offset, "x")
+	if code := pt.Exit(); code != 0 {
+		t.Errorf("exit status %d", code)
+	}
+	if got, err := os.ReadFile(archive); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("the archive changed (error %v)", err)
+	}
+	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+		t.Errorf("temporary directory after exit: %v, %v", entries, err)
+	}
+}
 
 // TestOpenNested checks archives opened in the tree, one inside another:
 // a gzipped tar archive in a zip archive, read as a stream, and a zip

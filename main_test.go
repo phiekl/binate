@@ -1371,7 +1371,8 @@ func TestNoColor(t *testing.T) {
 // fakeEditor writes an editor script that logs the path it was given and
 // does what the file "action" next to it says: "write:TEXT" writes TEXT,
 // "rename:TEXT" writes it to a new file renamed over the old one, as vim
-// saves, and "delete" removes the file. TEXT is as for printf %b.
+// saves, "delete" removes the file, and "inspect" waits for Enter so the
+// test can read the file. TEXT is as for printf %b.
 type fakeEditor struct {
 	t   *testing.T
 	dir string
@@ -1393,6 +1394,7 @@ action=$(cat "$dir/action")
 case "$action" in
 write:*) printf '%b' "${action#write:}" > "$1" ;;
 rename:*) printf '%b' "${action#rename:}" > "$1.new" && mv "$1.new" "$1" ;;
+inspect) printf 'editor ready\n'; read -r line ;;
 delete) rm "$1" ;;
 fail) exit 3 ;;
 esac
@@ -2118,8 +2120,7 @@ func TestGitTrees(t *testing.T) {
 	pt.Write("c")
 	screen("[-]  owner     not recorded in git revisions")
 	pressEsc(pt)
-	// Files in git revisions can't be edited, and the menu leaves Edit
-	// out.
+	// With no editor configured, the menu leaves Edit out.
 	menuWithout(t, pt, offset, "Edit")
 
 	// The m row of the menu's Git submenu shows a side's commit as git
@@ -2759,14 +2760,13 @@ func TestGitSideAndDirectory(t *testing.T) {
 	screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
 	scr := screen("[1 identical] [1 left] [1 right] [1 contents]")
 	checkHeader(t, pt, offset, scr, [2]string{"(git)", repo}, [2]string{"(dir)", dir})
-	// The revision's side can't be edited, and the popup lists only the
-	// directory's.
+	// The picker labels the revision read-only and the directory in place.
 	pt.Write("n")
 	screen("HEAD~:dir/changed")
 	e.do(`write:one\ntwo\n`)
 	chooseInMenu(t, pt, offset, "e")
-	if scr := screen("The left side is in a git revision."); strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
-		t.Errorf("popup for the right side:\n%s", scr)
+	if scr := screen("HEAD~:dir/changed (read-only)"); !strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
+		t.Errorf("popup for both sides:\n%s", scr)
 	}
 	pt.Write("l")
 	pt.Write("k")
@@ -2807,6 +2807,61 @@ func TestGitSideAndDirectory(t *testing.T) {
 	pt.Write("\x03x")
 	if code := pt.Exit(); code != 0 {
 		t.Errorf("work tree: exit status %d", code)
+	}
+}
+
+// TestEditGitCopies checks that the editor gets the bytes from the chosen
+// commit, index, or work tree, each as a read-only copy.
+func TestEditGitCopies(t *testing.T) {
+	repo := gitRepo(t)
+	const rel = "dir/changed"
+	diskFile := filepath.Join(repo, rel)
+	writeFile(t, diskFile, []byte("staged\n"))
+	cmd := exec.Command("git", "add", rel)
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
+	}
+	writeFile(t, diskFile, []byte("on disk\n"))
+	for _, tc := range []struct {
+		side, key, title, contents string
+	}{
+		{":", "h", "HEAD:" + rel, "one\nTWO\n"},
+		{":", "l", ":" + rel, "staged\n"},
+		{".", "l", rel, "on disk\n"},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			e := newFakeEditor(t)
+			e.do("inspect")
+			pt, offset := e.start("-g", "-C", repo, "--extract-dir", "", "HEAD", tc.side)
+			screen := func(want string) string { return pt.WaitScreen(100, 30, offset, want) }
+			screen("[2 identical] [1 contents]")
+			pt.Write("/changed\r")
+			screen("HEAD:" + rel)
+			chooseInMenu(t, pt, offset, "")
+			screen("Edit (read-only)")
+			pt.Write("e")
+			screen(tc.title + " (read-only)")
+			start := len(pt.Output())
+			pt.Write(tc.key)
+			offset = pt.Wait(start, "editor ready")
+			log := e.log()
+			if len(log) != 1 || log[0] == diskFile {
+				t.Fatalf("editor paths %q, want one temporary copy", log)
+			}
+			if info, err := os.Stat(log[0]); err != nil || info.Mode().Perm() != 0o400 {
+				t.Errorf("editor copy mode: %v (%v)", info, err)
+			}
+			if got, err := os.ReadFile(log[0]); err != nil || string(got) != tc.contents {
+				t.Errorf("editor copy = %q, want %q (%v)", got, tc.contents, err)
+			}
+			pt.Write("\r")
+			offset = pt.Wait(offset, enterScreen)
+			quit(t, pt, offset, "x")
+			if code := pt.Exit(); code != 0 {
+				t.Errorf("exit status %d", code)
+			}
+		})
 	}
 }
 

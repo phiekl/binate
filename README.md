@@ -147,6 +147,7 @@ named for the two sides.
 
 binate never changes files itself, except to extract entries into the session's
 directory. Choose **Edit** in the menu (`e`) to open a file in your editor.
+Files in archives and on Git sides open as read-only copies.
 Control characters, bidi overrides and invisible characters in names and
 contents are shown escaped, never sent to the terminal. Landlock prevents the
 process that reads files from writing files elsewhere or running programs, and

@@ -63,9 +63,7 @@ func TestSingleRefusals(t *testing.T) {
 		want []string
 	}{
 		{"a directory", []string{"This is a directory."}},
-		{inArchive, []string{"Files in archives can't be edited."}},
-		{notOnDisk, []string{"Files in git revisions can't be edited."}},
-		{inIndex, []string{"Files in the git index can't be edited."}},
+		{noEditCopy, []string{noEditCopyMessage}},
 	} {
 		e, got := a.Edit([2]EditSide{{Why: tt.why}, {Why: "missing"}}, "", true, nil)
 		if e != nil || !slices.Equal(got, tt.want) {

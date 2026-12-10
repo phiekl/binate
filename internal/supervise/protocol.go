@@ -8,6 +8,7 @@
 //
 //	screen on|off                      notice: the child took or released the terminal
 //	edit left|right quoted-path        request: edit a file, answered done or error
+//	edit-copy quoted-name              request: edit the staged file copy
 //	suspend                            request: stop the job, answered done once resumed
 //
 // Answers are "done" or "error" followed by a quoted message. Paths and
@@ -34,12 +35,12 @@ const (
 
 // Request is a request from the child, as the parent receives it.
 type Request struct {
-	// Kind is "screen", "edit" or "suspend".
+	// Kind is "screen", "edit", "edit-copy" or "suspend".
 	Kind string
 	// Screen is the terminal's new state, of a screen notice.
 	Screen bool
 	// Side and Path are an edit request's side and path relative to that
-	// side's root.
+	// side's root. For edit-copy, Path is the name to show in the editor.
 	Side Side
 	Path string
 }
@@ -73,6 +74,12 @@ func (c *Client) Screen(on bool) error {
 // path is relative to the side's root.
 func (c *Client) Edit(side Side, path string) error {
 	return c.call("edit " + string(side) + " " + strconv.Quote(path))
+}
+
+// EditCopy asks the parent to open the staged file copy and waits for
+// the editor to exit.
+func (c *Client) EditCopy(name string) error {
+	return c.call("edit-copy " + strconv.Quote(name))
 }
 
 // Suspend asks the parent to stop the job, and waits until it's resumed.
@@ -131,6 +138,11 @@ func ParseRequest(line string) (Request, error) {
 			return Request{}, fmt.Errorf("invalid path %q", quoted)
 		}
 		return Request{Kind: kind, Side: Side(side), Path: path}, nil
+	case "edit-copy":
+		name, err := strconv.Unquote(rest)
+		if err == nil && strings.HasPrefix(rest, `"`) {
+			return Request{Kind: kind, Path: name}, nil
+		}
 	}
 	return Request{}, fmt.Errorf("invalid request %q", line)
 }

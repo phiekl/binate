@@ -209,8 +209,8 @@ func TestTarPipe(t *testing.T) {
 }
 
 // TestTarPanels checks that an archive's owners are compared, and shown
-// by the names it records, that its files can't be edited, and that the
-// archive, once read, may change without changing the comparison.
+// by the names it records, that the edit picker marks the archive side,
+// and that the archive may change without changing the comparison once read.
 func TestTarPanels(t *testing.T) {
 	dir := writeFiles(t, map[string]string{"changed": "one\n", "owned": "x\n"})
 	other := writeFiles(t, map[string]string{"changed": "two\n", "owned": "x\n"})
@@ -238,10 +238,10 @@ func TestTarPanels(t *testing.T) {
 	screen("a.tar:changed")
 	e.do(`write:two\n`)
 	chooseInMenu(t, pt, offset, "e")
-	if scr := screen("The left side is in an archive."); strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
-		t.Errorf("popup for the right side:\n%s", scr)
+	if scr := screen("a.tar:changed (read-only)"); !strings.Contains(scr, "h ←") || !strings.Contains(scr, "l →") {
+		t.Errorf("popup for both sides:\n%s", scr)
 	}
-	pt.Write("h\r")
+	pt.Write("l")
 	screen("[1 identical] [1 attrs]")
 	if got := e.log(); len(got) != 1 || filepath.Base(got[0]) != "changed" {
 		t.Errorf("editor given %q", got)

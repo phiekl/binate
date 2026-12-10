@@ -22,9 +22,10 @@ with the work tree. The **imaginate** symlink detects archive formats
 automatically, and the **spectate** symlink shows a single input on its own
 instead of comparing two. Extraction writes to a new directory for each
 session. Press **Enter** to see the actions available for the selected entry,
-including **Edit** for editable files. Scanning, comparing and drawing run in
-a child process. Where available, Landlock restricts the child's writes to the
-session directory and prevents it from running programs, within the kernel's
+including **Edit** for editable files and **Edit (read-only)** for copies of
+files in archives and on Git sides. Scanning, comparing and drawing run in a
+child process. Where available, Landlock restricts where the child can open
+files for writing and prevents it from running programs, within the kernel's
 limits.
 
 Without **-g**, either input can be a directory, **/dev/null** for an empty
@@ -184,8 +185,9 @@ not, each **A** for added, **M** modified, **D** deleted or **T** type changed.
 - **BINATE_DICT_LIMIT**: The largest dictionary, or window, a stream compressed
   with xz, lzma or zstd may declare, as **256M**, or **0** for no limit. The
   default is **128M**.
-- **TMPDIR** sets the directory for temporary archive data and for the
-  session directory of extractions. It defaults to **/tmp**.
+- **TMPDIR** sets the directory for temporary archive data, read-only editor
+  copies, and the default session directory for extractions. It defaults to
+  **/tmp**.
 
 ## Exit status
 

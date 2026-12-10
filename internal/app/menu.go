@@ -323,8 +323,8 @@ func (e *entryActions) menuRows(n *scan.Node, guess archiveGuess) []view.ActionR
 	if opensInDiff(n) && e.at == "" {
 		rows = append(rows, diff)
 	}
-	if t.canEdit(n) {
-		rows = append(rows, view.ActionRow{Key: menuEdit, Name: "Edit", What: "Edit file in external editor"})
+	if edit := t.editRow(n); edit.Key != 0 {
+		rows = append(rows, edit)
 	}
 	dir := n.L.Kind == scan.Dir || n.R.Kind == scan.Dir
 	if canOpen(n) && (dir || guess != archiveNone) {
@@ -385,17 +385,24 @@ func anyAction(n *scan.Node, single bool) bool {
 	return slices.ContainsFunc(actions, func(a action) bool { return a.why(n, single) == "" })
 }
 
-// canEdit reports whether an editor is set and a side of n can be edited.
-func (t *TreeScreen) canEdit(n *scan.Node) bool {
+// editRow offers Edit when any side can be edited in place, or Edit
+// (read-only) when the only available sides open as copies.
+func (t *TreeScreen) editRow(n *scan.Node) view.ActionRow {
+	var row view.ActionRow
 	if t.app == nil || !t.app.HasEditor {
-		return false
+		return row
 	}
 	for i := range 2 {
-		if whyNotEditable(t.roots[i], n.Side(i == 1).Kind) == "" {
-			return true
+		side := t.editSide(n, i)
+		if side.Why != "" {
+			continue
 		}
+		if side.copyFrom == nil {
+			return view.ActionRow{Key: menuEdit, Name: "Edit", What: "Edit file in external editor"}
+		}
+		row = view.ActionRow{Key: menuEdit, Name: "Edit (read-only)", What: "Open a copy in external editor"}
 	}
-	return false
+	return row
 }
 
 // mayHaveCommit reports whether the commit actions may apply to n, in git

@@ -79,7 +79,7 @@ waits for it.
   a terminal would show it (`ptytest.Term.Screen`). In git mode, the Git
   submenu of the menu shows, compares and counts the commit that last changed
   an entry, Esc going back from each to the commit picker, then the Git
-  submenu, then the menu, which leaves Edit out for files in git revisions.
+  submenu, then the menu, which leaves Edit out when no editor is set.
   Two directories compared
   without `-g` show files that a `.gitignore`, a repository's exclude file and
   the user's global one would hide in a work tree, as `git check-ignore`
@@ -139,7 +139,12 @@ waits for it.
   other keys and closes on Esc and e. With one editable side it lists that side
   alone, says why the other can't be edited and ignores the other side's key.
   The menu leaves Edit out for a directory and when no editor is set, in the
-  diff view too. The diff view's menu leaves Diff out.
+  diff view too. The diff view's menu leaves Diff out. In spectate, Edit
+  (read-only) opens a copy of an archive member from the tree and a nested
+  member from the file view, with extraction off. The test checks the copy's
+  permissions, its contents after reusing the staging file, and cleanup
+  after a save by rename. Files in a Git revision, the index and the work tree
+  open read-only with the contents of the chosen side.
 - **Arguments:** usage errors, a missing terminal, `--help`, `-V` and
   `--version`, `-c` and `--compare` accepting the same attribute lists, help
   fitting 80 columns without wrapping as any name, and VISUAL or EDITOR
@@ -157,10 +162,10 @@ waits for it.
   also with `GIT_DIR` set, which is ignored, two other repositories run from a
   directory in none, relative to `-C`, and of different object formats, and
   `git:` sides without `-g`, each with the header saying what each side is and
-  linking to it. A revision against a directory on disk, whose files have the
-  modes Git records for comparison, and the edit picker, from Edit in the menu,
-  offers only the directory side. A work tree against a directory, both on disk,
-  compares no times even when asked. Two work trees, the same index on both
+  linking to it. A directory compared with a revision has the modes Git
+  records. The edit picker offers the directory side in place and the revision
+  side read-only. A work tree against a directory, both on disk, compares no
+  times even when asked. Two work trees, the same index on both
   sides, also through a symlink, a directory in no repository, a revision naming
   a file and `-q` with a `git:` side are refused, and a `git:` side under `-g`
   fails with a hint to drop the prefix.
@@ -168,10 +173,10 @@ waits for it.
   compressed with gzip, xz, lzma, zstd and lz4. The tests compare an archive
   with its source tree, another directory, another archive and a revision using
   git modes. They also read an archive from `/dev/fd/3`. The panels use recorded
-  owner names and omit inode numbers. The edit picker, from Edit in the menu,
-  offers the eligible disk file, and rescanning uses the loaded archive even if
-  the file has since changed. Whole-second archive mtimes match the source tree
-  with `+mtime` and `-q`.
+  owner names and omit inode numbers. The edit picker offers both sides and
+  marks the archive side read-only. Rescanning uses the loaded archive even
+  if the file has since changed. Whole-second archive mtimes match the source
+  tree with `+mtime` and `-q`.
 
   The loading box shows the current entry, entry count and bytes read while
   a pipe stalls, and Ctrl+c opens the quit prompt. It waits for a FIFO
@@ -954,6 +959,16 @@ waits for it.
   inside the session directory, and the menu leaves Extract out when there is
   no other side. Accepting the proposed name preserves invalid UTF-8
   bytes in a filename.
+- **app editing:** copying an archive member for the editor, held partway
+  through a gated archive, shows its progress box with the bytes copied and
+  takes no other keys. Esc cancels the copy, and Ctrl+c cancels it and opens
+  the quit prompt. Esc after the copy finishes, before the editor starts, also
+  cancels it. In each case no editor runs, no error is shown and the staging
+  file is cleared. A copy is refused with an error, and the staging file
+  cleared, when a Git object's checksum fails after its contents are read and
+  when the file grows or shrinks while it is copied. With no staging file, the
+  error popup says so, and also says why the other side can't be edited when
+  that side is no regular file.
 - **seccomp:** the filter, in a re-executed test process that installs it,
   refusing TIOCSTI and TIOCLINUX, also with bits set above the request's 32 and
   on a thread started before it, while other requests still reach the kernel,

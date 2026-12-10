@@ -58,6 +58,11 @@ type App struct {
 	Main Screen
 	// HasEditor is set if VISUAL or EDITOR is, for the parent to run.
 	HasEditor bool
+	// EditCopy stages a file for the parent to open read-only.
+	EditCopy *os.File
+	// copying is the file being copied into EditCopy for the
+	// editor, or nil when there is none.
+	copying *editCopy
 	// Names names the owners in the panels. They must be read before the
 	// process is restricted.
 	Names *stat.Names
@@ -133,8 +138,8 @@ func (a *App) Leave() error {
 }
 
 // Run runs the loop until the screen quits or a signal ends it, and returns
-// the exit status, once an extraction running is stopped. The terminal
-// must be entered.
+// the exit status, once any extraction or editor copy running is stopped.
+// The terminal must be entered.
 func (a *App) Run() (code int) {
 	defer a.stopRunning()
 	signals := make(chan os.Signal, 8)
@@ -157,6 +162,9 @@ func (a *App) Run() (code int) {
 		timeout := time.Duration(-1)
 		if a.Main != nil {
 			timeout = a.Main.Tick()
+		}
+		if a.editCopyTick() && (timeout < 0 || timeout > actionRefresh) {
+			timeout = actionRefresh
 		}
 		a.draw()
 		keys, _, err := a.term.Next(timeout)
@@ -188,12 +196,20 @@ func (a *App) Run() (code int) {
 	return a.exitCode
 }
 
-// stopRunning stops an extraction running, if any, removing what it
-// wrote, as Run ends.
+// stopRunning stops an extraction or an editor copy, if any, removing
+// what it wrote as Run ends.
 func (a *App) stopRunning() {
 	if a.stopExtract != nil {
 		a.stopExtract()
 		a.stopExtract = nil
+	}
+	if c := a.copying; c != nil {
+		c.cancel()
+		<-c.done
+		if c.err == nil {
+			_ = a.EditCopy.Truncate(0)
+		}
+		a.copying = nil
 	}
 }
 
@@ -218,6 +234,9 @@ func (a *App) draw() {
 		a.screen.Label(0, 0, a.screen.W, msg, term.Style{})
 	} else if a.Main != nil {
 		a.drawMain()
+		if a.copying != nil {
+			a.copying.draw(a.screen, a.Styles)
+		}
 	}
 	if a.errTitle != "" && !a.tooSmall() {
 		view.DrawError(a.screen, a.Styles, a.errTitle, a.errTexts...)
@@ -249,6 +268,12 @@ func (a *App) drawMain() {
 }
 
 func (a *App) key(k term.Key) {
+	if c := a.copying; c != nil && (k.Code == term.KeyEsc || k == term.Ctrl('c')) {
+		c.cancel()
+		if k.Code == term.KeyEsc && !a.confirming {
+			return
+		}
+	}
 	if k == term.Ctrl('c') || k == term.Ctrl('z') {
 		// These keys act at once, before the keys queued while the
 		// entry's menu waits to open. The menu and the queue are dropped,
@@ -282,6 +307,8 @@ func (a *App) key(k term.Key) {
 	case a.errTitle != "":
 		// Any key closes the error popup, and goes no further.
 		a.errTitle = ""
+		return
+	case a.copying != nil:
 		return
 	}
 	if a.Main != nil {

@@ -75,9 +75,8 @@ type Index interface {
 }
 
 // Archive is a root read from an archive, as a tar file. Its entries
-// record what a file system's do, owners and times too, but are no files
-// that could be edited, or their paths linked to. Archive names the
-// format, as "tar".
+// record what a file system's do, owners and times too. Their contents can
+// be copied out for editing. Archive names the format, as "tar".
 type Archive interface {
 	Root
 	Archive() string

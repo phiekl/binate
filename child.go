@@ -41,26 +41,31 @@ import (
 	"pxy.se/go/binate/internal/view"
 )
 
-// childSpec is what the parent passes in childEnv: the socket's file
-// descriptor and the kinds of the inputs (see inputs.encode).
+// childSpec is what the parent passes in childEnv: file descriptors and
+// the kinds of the inputs (see inputs.encode).
 type childSpec struct {
 	sock int
 	// extract is the directory of the session's extractions, or -1 if
 	// none is allowed.
 	extract int
-	kinds   string
+	// edit is the open temporary edit file, or -1 if unavailable.
+	edit  int
+	kinds string
 }
 
 func parseChildSpec(s string) (childSpec, error) {
 	// The kinds, last, hold commas of their own.
 	sock, rest, ok1 := strings.Cut(s, ",")
-	extract, kinds, ok2 := strings.Cut(rest, ",")
+	extract, rest, ok2 := strings.Cut(rest, ",")
+	edit, kinds, ok3 := strings.Cut(rest, ",")
 	n, err := strconv.Atoi(sock)
 	e, err2 := strconv.Atoi(extract)
-	if !ok1 || !ok2 || err != nil || err2 != nil || n < 3 || e != -1 && e < 3 {
+	f, err3 := strconv.Atoi(edit)
+	if !ok1 || !ok2 || !ok3 || err != nil || err2 != nil || err3 != nil ||
+		n < 3 || e != -1 && e < 3 || f != -1 && f < 3 {
 		return childSpec{}, fmt.Errorf("invalid %s %q", childEnv, s)
 	}
-	return childSpec{sock: n, extract: e, kinds: kinds}, nil
+	return childSpec{sock: n, extract: e, edit: f, kinds: kinds}, nil
 }
 
 // child is the restricted process's setup, before the screen opens.
@@ -102,6 +107,8 @@ type child struct {
 	warnings [2][]string
 	// extract is the directory of the session's extractions, if allowed.
 	extract *extract.Dir
+	// editCopy holds the file to open read-only in the editor, if available.
+	editCopy *os.File
 }
 
 func runChild(specText string) int {
@@ -140,6 +147,15 @@ func runChild(specText string) int {
 		if c.extract, err = extractDir(spec.extract); err != nil {
 			return fail("%v", err)
 		}
+	}
+	if spec.edit >= 0 {
+		var st unix.Stat_t
+		if err := unix.Fstat(spec.edit, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return fail("not started by binate: no temporary edit file from the parent")
+		}
+		unix.CloseOnExec(spec.edit)
+		c.editCopy = os.NewFile(uintptr(spec.edit), "edit copy")
+		defer c.editCopy.Close()
 	}
 
 	// The terminal's signals reach the whole foreground process group,
@@ -283,6 +299,7 @@ func (c *child) run() (code int) {
 		}
 	}()
 	a.HasEditor = len(editorCommand()) > 0
+	a.EditCopy = c.editCopy
 	styles := colors.Parse(colors.FromEnv(os.Getenv)).Styles
 	a.Styles = styles
 	home := os.Getenv("HOME")

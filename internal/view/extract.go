@@ -30,6 +30,8 @@ const (
 	ExtractRunning
 	// ExtractDone says what was extracted.
 	ExtractDone
+	// EditCopyRunning shows how far copying a file for the editor has got.
+	EditCopyRunning
 )
 
 // ExtractSide is what extracting a side wrote: its name in the extract
@@ -48,10 +50,9 @@ type ExtractSide struct {
 // box lists once done.
 const maxFailures = 5
 
-// ExtractBox is the box extracting the selected entry: asking where to,
-// showing how far it has got, and saying what it wrote. Each row is a
-// value after its label, as in the panels, and paths are wrapped to fit,
-// never cut, but the file being written, which changes quickly.
+// ExtractBox shows the stages of extraction or the progress of copying a
+// file for the editor. Each row is a value after its label, as in the panels.
+// Paths are wrapped to fit, except for the file being written.
 type ExtractBox struct {
 	Step  ExtractStep
 	Title string
@@ -139,8 +140,10 @@ func (b *ExtractBox) Draw(s *term.Screen, st colors.Styles) {
 		add("to", to, accent.With(term.Bold))
 		add("", warning, warn)
 		hints = []hintKey{{"y", "replaces it"}, {"n", "goes back to the name"}}
-	case ExtractRunning:
-		value("into", HomePath(b.Into, b.Home), accent)
+	case ExtractRunning, EditCopyRunning:
+		if b.Step == ExtractRunning {
+			value("into", HomePath(b.Into, b.Home), accent)
+		}
 		rows = append(rows, boxRow{label: "", progress: true})
 		amount := byteSize(b.Done) + " of " + byteSize(b.Total)
 		rows = append(rows, boxRow{label: "", text: display.Plain(amount), style: accent})
@@ -148,7 +151,11 @@ func (b *ExtractBox) Draw(s *term.Screen, st colors.Styles) {
 		if b.Failed > 0 {
 			value("failed", fmt.Sprintf("%d %s could not be read", b.Failed, plural(int(b.Failed), "entry", "entries")), warn)
 		}
-		hints = []hintKey{{"Esc", "stops, removing what it wrote"}}
+		if b.Step == EditCopyRunning {
+			hints = []hintKey{{"Esc", "cancels"}}
+		} else {
+			hints = []hintKey{{"Esc", "stops, removing what it wrote"}}
+		}
 	case ExtractDone:
 		var entries, skipped, failed int
 		var bytes int64

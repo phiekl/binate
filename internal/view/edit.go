@@ -28,8 +28,14 @@ type EditPopup = SidePopup
 
 // NewEditPopup returns the popup for the paths left and right, with home
 // shown as ~, listing those whose why, why they can't be edited, is empty.
-func NewEditPopup(home, left, right string, why [2]string) *EditPopup {
-	return NewSidePopup(EditTitle, display.Name(HomePath(left, home)), display.Name(HomePath(right, home)), why)
+func NewEditPopup(home, left, right string, why [2]string, readOnly [2]bool) *EditPopup {
+	names := [2]string{HomePath(left, home), HomePath(right, home)}
+	for i := range names {
+		if readOnly[i] {
+			names[i] += " (read-only)"
+		}
+	}
+	return NewSidePopup(EditTitle, display.Name(names[0]), display.Name(names[1]), why)
 }
 
 // NewSidePopup returns the popup titled title for sides shown as left and

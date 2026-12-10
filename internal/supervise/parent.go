@@ -38,6 +38,8 @@ type Parent struct {
 	Screen func(on bool)
 	// Edit runs the editor on a checked file and waits for it.
 	Edit func(f EditFile) error
+	// EditCopy runs the editor on the staged file copy and waits for it.
+	EditCopy func(name string) error
 	// Suspend stops the job and returns once it's resumed.
 	Suspend func() error
 }
@@ -74,6 +76,12 @@ func (p *Parent) Serve(conn io.ReadWriter) error {
 			if answer == nil {
 				answer = p.Edit(f)
 				f.Close()
+			}
+		case "edit-copy":
+			if p.EditCopy == nil {
+				answer = errors.New("unable to open a read-only copy in the editor")
+			} else {
+				answer = p.EditCopy(req.Path)
 			}
 		}
 		if _, err := io.WriteString(conn, Answer(answer)); err != nil {

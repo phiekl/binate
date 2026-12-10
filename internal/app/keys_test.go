@@ -295,7 +295,7 @@ func TestSidePickerKey(t *testing.T) {
 	s := term.NewScreen(100, 30)
 	open := func() *view.SidePopup { return view.NewOpenPopup("", "/l", "/r") }
 	extract := func() *view.SidePopup { return view.NewExtractPopup("", "/l", "/r") }
-	edit := func() *view.SidePopup { return view.NewEditPopup("", "/l", "/r", [2]string{"missing", ""}) }
+	edit := func() *view.SidePopup { return view.NewEditPopup("", "/l", "/r", [2]string{"missing", ""}, [2]bool{}) }
 	commit := func() *view.SidePopup {
 		return view.NewSidePopup("title", display.Name("a"), display.Name("b"), [2]string{})
 	}

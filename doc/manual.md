@@ -285,7 +285,8 @@ Its panel shows the commit as its type, and no size or mode. An object missing
 from the repository, as one a partial clone left out, is an error where it is
 read: a tree on its entry, and a file only in the panels and when its
 differences are shown, so that two revisions of a clone without blobs can be
-compared. Files in a revision can't be edited.
+compared. Files in a revision open in the editor as read-only copies (see
+[Editing](#editing)).
 
 An error resolving a revision is written before the screen is taken.
 
@@ -646,7 +647,8 @@ Global PAX owner and time fields apply to subsequent entries unless an entry
 has its own value. The panels use recorded owner names where available and
 compare owners by numeric ID. A tar archive's entries have no inode number or
 birth time to show. When comparing against a git side, **binate** uses the
-modes git records. The edit picker offers eligible files on disk only.
+modes git records. The edit picker offers regular archive files as read-only
+copies (see [Editing](#editing)).
 
 Tar archives generally store timestamps in whole seconds. POSIX tar (PAX)
 can store fractional seconds. When comparing an archive with disk, **binate**
@@ -1089,9 +1091,9 @@ it has more. In the menu that **Enter** opens, the row of the diff view is named
 **View**, its key **v**, and shows the whole file in one box, with line numbers,
 and the status bar counts its lines. **Open** opens a directory or an archive in
 a single pane of its own. **Extract** offers the entry's own name in the session
-directory (see [Extracting](#extracting)). **Edit** edits a file without asking
-which side to edit. In the file view, **Enter** opens the same menu without
-**View**.
+directory (see [Extracting](#extracting)). **Edit** and **Edit (read-only)**
+open the file in the editor without asking which side to edit. In the file
+view, **Enter** opens the same menu without **View**.
 
 The keys for comparing do nothing. In the tree, these are **c**, **\***, **n**
 and **N** outside a search, **Shift+Down** and **Shift+Up**, and **Tab** in the
@@ -1464,6 +1466,8 @@ own, **View** (**v**) shows the file in the file view (see
 
 A row that can't apply to the entry is left out, as **Diff** on a symlink,
 **Edit** when no editor is set, or **Extract** while extraction is off.
+The menu says **Edit (read-only)** when the editor can only open copies (see
+[Editing](#editing)).
 **Diff** needs a regular file on a side, and an entry on neither side, shown in
 git mode only for its status, as a directory whose deletion is staged, has
 none. The rows shown keep this order. When no row applies, as on a pair of
@@ -1491,10 +1495,10 @@ them once it opens. **Enter** then **d**, typed quickly, opens the diff view.
 In the diff view, **Enter** opens the same menu on the files shown, without
 **Diff**, as they are shown already. It selects **Open** on an archive, and
 otherwise **Edit** if a side can be edited. Its rows work there, over the diff
-view. **Edit** reads the files again afterwards, **Open** goes back to the diff
-view on **Esc**, and an action's result replaces the panels. The menu acts on
-the files shown even when the tree no longer shows their entry, as when an edit
-makes them identical.
+view. Editing a file in place reads the files again afterwards, **Open** goes
+back to the diff view on **Esc**, and an action's result replaces the panels.
+The menu acts on the files shown even when the tree no longer shows their
+entry, as when an edit makes them identical.
 
 **j**, **k** and the other keys that move through Help move the selection. With
 no row selected, **j** or **Down** selects the first row and **k** or **Up** the
@@ -1897,9 +1901,30 @@ lines, the whole file is shown.
 
 ## Editing
 
-Choose **Edit** (**e**) from the menu to edit one side of the selected entry or
-one of the files shown in the diff view (see [Menu](#menu)). The editor is
-**VISUAL**, or else **EDITOR** (see [Environment](#environment)).
+Choose **Edit** (**e**) from the menu to open one side of the selected entry or
+one of the files shown in the diff view in an external editor (see
+[Menu](#menu)). The editor is **VISUAL**, or else **EDITOR** (see
+[Environment](#environment)).
+
+A regular file in an archive, including a nested archive, or on a Git side
+opens as a read-only temporary copy. For a revision or the index, the copy
+contains the recorded blob. For a work tree side, it contains the bytes
+**binate** reads for that side, which may come from the index. Regular files
+on a directory side can be edited in place, including when that directory
+is inside a work tree. A file that changes size while it is copied, or a Git
+object that fails its checksum, opens no editor and shows an error instead.
+
+The menu says **Edit (read-only)** if it can only offer copies. The picker
+marks each side that opens as a copy **(read-only)**. **binate** discards the
+copy and any saves to it when the editor exits. This works with extraction
+turned off.
+An editor that returns at once and keeps running in the background, as
+**gvim** without **-f**, finds the copy already removed. Tell it to wait, as
+**git** requires for commit messages.
+
+While the copy is being prepared, the progress box shows how many bytes have
+been copied. **Esc** cancels the copy and returns to the current view.
+**Ctrl+c** cancels the copy and opens the quit prompt.
 
 A box like Help, titled **Select side to edit**, lists the paths of the sides
 that can be edited after their keys (home as **~**, shortened in the middle when
@@ -1908,23 +1933,22 @@ file at once, and **l** or **Right** the right one. **j**, **k**, **Down**,
 **Up** and the other keys that move through Help move the selection, and
 **Enter** or **Space** opens the selected file. **Esc** or **e** closes the box
 without editing, and other keys are ignored meanwhile. A side can be edited only
-if it is an existing regular file. Directories, missing sides, symlinks,
-**/dev/null** and files in archives cannot be edited. If only one side can be
-edited, the box lists it and shows a dimmed explanation for the unavailable
-side. The unavailable side's key does nothing. The menu leaves **Edit** out when
-neither side can be edited or no editor is set. If the editor fails to start or
-exits with an error status, a red box titled **Failed to edit** says why. Any
-key closes it without acting on the screen behind. **Ctrl+c** closes it and asks
-to quit.
+if it is an existing regular file. Directories, missing sides, symlinks, and
+**/dev/null** cannot be edited. If only one side can be edited, the box lists
+it and shows a dimmed explanation for the unavailable side. The unavailable
+side's key does nothing. The menu leaves **Edit** out when neither side can
+be edited or no editor is set. If the editor fails to start or exits with an
+error status, a red box titled **Failed to edit** says why. Any key closes it
+without acting on the screen behind. **Ctrl+c** closes it and asks to quit.
 
 The editor is run by the unrestricted parent (see [Process
 structure](#process-structure)), attached to the terminal, and runs without
-Landlock. The child sends the parent which side to edit, and the path relative
-to that side's root. The parent opens that path beneath the
-root, with **openat2**(2) or, where it is unavailable, one name at a time,
+Landlock. To edit in place, the child sends the parent which side to edit
+and the path relative to that side's root. The parent opens that path beneath
+the root with **openat2**(2) or, where it is unavailable, one name at a time,
 without following symlinks or **..** out of it, and refuses anything but a
-regular file. The editor starts in the file's directory, the very one the parent
-opened, and is given only the file's name, as **./name**.
+regular file. The editor starts in the file's directory, the very one the
+parent opened, and is given only the file's name, as **./name**.
 
 Once the editor exits, the file is read again by path, whether or not the
 editor's exit status says it changed anything, so an editor that saves by
@@ -2072,10 +2096,10 @@ escapes unambiguous.
 
 - **HOME**: Paths under it are shown with **~**.
 
-- **TMPDIR** sets the directory for temporary archive data and for the
-  session directory of extractions. It defaults to **/tmp** when unset or
-  empty. See [Reading archives](#reading-archives) and
-  [Extracting](#extracting).
+- **TMPDIR** sets the directory for temporary archive data, read-only editor
+  copies, and the default session directory for extractions. It defaults to
+  **/tmp** when unset or empty. See [Reading archives](#reading-archives),
+  [Editing](#editing) and [Extracting](#extracting).
 
 ### Colours
 
@@ -2214,6 +2238,10 @@ The child restricts itself with Landlock before it reads any input:
   opened in the tree (see [Opening](#opening)). These open files need no
   additional rules. The child detects the format,
   reads the entries and decompresses data after applying the sandbox.
+- When an editor is set, the parent opens a temporary file in a private
+  directory and passes its writable descriptor to the child. The child reuses
+  it to stage each read-only file selected for editing. The parent gives the
+  editor a temporary name for that file with read-only permissions.
 - With **-g** or a **git:** side, before applying the sandbox, the child
   resolves symlinks along each repository's starting directory, possibly
   reading links outside the repository, then finds each repository's top by

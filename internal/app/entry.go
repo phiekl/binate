@@ -9,6 +9,7 @@ import (
 
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/scan"
+	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/term"
 	"pxy.se/go/binate/internal/view"
 )
@@ -203,12 +204,28 @@ func (e *entryActions) editTargetOf(n *scan.Node) *editTarget {
 	t := e.tree
 	target := &editTarget{path: n.Path()}
 	for i := range 2 {
-		target.sides[i] = EditSide{
-			Path: t.roots[i].Path(target.path), Rel: subPath(t.within[i], target.path),
-			Why: whyNotEditable(t.roots[i], n.Side(i == 1).Kind),
-		}
+		target.sides[i] = t.editSide(n, i)
 	}
 	return target
+}
+
+// editSide offers a regular file in place when the parent has an edit
+// target for its root. Other regular files are offered as read-only copies.
+func (t *TreeScreen) editSide(n *scan.Node, i int) EditSide {
+	root, rel := t.roots[i], n.Path()
+	side := EditSide{Path: root.Path(rel), Rel: rel, Why: whyNotEditable(n.Side(i == 1).Kind)}
+	if side.Why != "" {
+		return side
+	}
+	switch disk, ok := root.(source.DiskRoot); {
+	case ok && disk.Editable():
+		side.Rel = subPath(t.within[i], rel)
+	case t.app.EditCopy == nil:
+		side.Why = noEditCopy
+	default:
+		side.copyFrom = root
+	}
+	return side
 }
 
 // startEdit edits the entry target, taken while the scan's lock was held,

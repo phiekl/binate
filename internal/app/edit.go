@@ -5,6 +5,14 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"sync/atomic"
+
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/scan"
 	"pxy.se/go/binate/internal/source"
@@ -17,22 +25,21 @@ import (
 type EditSide struct {
 	// Path is shown in the popup.
 	Path string
-	// Rel is the path relative to the side's root, sent to the parent.
+	// Rel is relative to copyFrom for a read-only copy, and to
+	// the parent's disk target for an edit in place.
 	Rel string
 	// Why is why the side can't be edited, or empty if it can.
 	Why string
+	// copyFrom supplies the file for a read-only copy. It is nil for an
+	// edit in place.
+	copyFrom source.Root
 }
 
-// whyNotEditable says why a tree entry's side of kind k in root can't be
-// edited: only an existing regular file in the file system can.
-func whyNotEditable(root source.Root, k scan.Kind) string {
-	if k == scan.Missing {
-		return "missing"
-	}
-	if why := editRestriction(root); why != "" {
-		return why
-	}
+// whyNotEditable says why a side of kind k can't be opened in the editor.
+func whyNotEditable(k scan.Kind) string {
 	switch k {
+	case scan.Missing:
+		return "missing"
 	case scan.File:
 		return ""
 	case scan.Dir:
@@ -54,24 +61,12 @@ const (
 // notRegular is why a side can't be edited, when nothing more specific is.
 const notRegular = "not a regular file"
 
-// notOnDisk is why a side not in the file system, as one in a git
-// revision, can't be edited.
-const notOnDisk = "in a git revision"
+// noEditCopy is why a side needs a copy but has no staging file.
+const noEditCopy = "unavailable for read-only editing"
 
-// inIndex is why a side in the git index, which is no revision, can't be
-// edited.
-const inIndex = "in the git index"
-
-const readOnlyWorkTree = "in the read-only work tree"
-
-// inArchive is why a side in an archive, as a tar file, can't be edited.
-const inArchive = "in an archive"
-
-// noFile reports whether why is that of a side in a git revision, the
-// index or an archive, which no editor can edit.
-func noFile(why string) bool {
-	return why == notOnDisk || why == inIndex || why == inArchive
-}
+// noEditCopyMessage is the error popup's text when no side can be opened
+// for want of the staging file.
+const noEditCopyMessage = "The temporary file for read-only editing is unavailable."
 
 // onDisk reports whether root is in the file system.
 func onDisk(root source.Root) bool {
@@ -93,25 +88,8 @@ func inRevision(root source.Root) bool {
 	return !onDisk(root) && !isArchive(root)
 }
 
-func editRestriction(root source.Root) string {
-	if x, ok := root.(source.Index); ok && x.IsIndex() {
-		return inIndex
-	}
-	if isArchive(root) {
-		return inArchive
-	}
-	disk, ok := root.(source.DiskRoot)
-	if !ok {
-		return notOnDisk
-	}
-	if !disk.Editable() {
-		return readOnlyWorkTree
-	}
-	return ""
-}
-
-// EditDone is called after the editor exits, with the side edited, 0 for
-// the left. An error editing has been shown in the error popup by then.
+// EditDone is called after an attempt to edit a side in place, with 0 for
+// the left side. An error editing has been shown in the error popup by then.
 type EditDone func(side int)
 
 // editor is an edit in progress: the popup, then the request.
@@ -132,27 +110,20 @@ func (a *App) Edit(sides [2]EditSide, home string, single bool, done EditDone) (
 	if single {
 		return nil, a.editOne(sides, done)
 	}
-	// Setting an editor wouldn't help.
-	if sides[0].Why == notOnDisk && sides[1].Why == notOnDisk {
-		return nil, []string{"Files in git revisions can't be edited."}
-	}
-	if noFile(sides[0].Why) && noFile(sides[1].Why) {
-		return nil, []string{"Neither side can be edited:", "The left side is " + sides[0].Why + ".", "The right side is " + sides[1].Why + "."}
-	}
-	if sides[0].Why != "" && sides[1].Why != "" &&
-		(sides[0].Why == readOnlyWorkTree || sides[1].Why == readOnlyWorkTree) {
-		return nil, []string{"Files in the work tree can't be edited in this comparison."}
-	}
 	if !a.HasEditor {
 		return nil, []string{"Environment variable VISUAL or EDITOR must be set."}
 	}
 	if sides[0].Why == "" || sides[1].Why == "" {
 		return &editor{app: a, sides: sides, done: done,
-			popup: view.NewEditPopup(home, sides[0].Path, sides[1].Path, [2]string{sides[0].Why, sides[1].Why})}, nil
+			popup: view.NewEditPopup(home, sides[0].Path, sides[1].Path,
+				[2]string{sides[0].Why, sides[1].Why}, [2]bool{sides[0].copyFrom != nil, sides[1].copyFrom != nil})}, nil
 	}
 	why := "Neither side is a regular file"
 	l, r := sides[0].Why, sides[1].Why
-	if noFile(l) || noFile(r) {
+	switch {
+	case l == noEditCopy && r == noEditCopy:
+		return nil, []string{noEditCopyMessage}
+	case l == noEditCopy || r == noEditCopy:
 		return nil, []string{"Neither side can be edited:", "The left side is " + l + ".", "The right side is " + r + "."}
 	}
 	if l == r || l == notRegular || r == notRegular {
@@ -165,14 +136,8 @@ func (a *App) Edit(sides [2]EditSide, home string, single bool, done EditDone) (
 // can't be edited, it returns the reason for the error popup instead.
 func (a *App) editOne(sides [2]EditSide, done EditDone) []string {
 	switch why := sides[0].Why; {
-	case why == notOnDisk:
-		return []string{"Files in git revisions can't be edited."}
-	case why == inIndex:
-		return []string{"Files in the git index can't be edited."}
-	case why == inArchive:
-		return []string{"Files in archives can't be edited."}
-	case why == readOnlyWorkTree:
-		return []string{"Files in the work tree can't be edited here."}
+	case why == noEditCopy:
+		return []string{noEditCopyMessage}
 	case why != "":
 		return []string{"This is " + why + "."}
 	case !a.HasEditor:
@@ -230,14 +195,18 @@ func (e *editor) Draw(s *term.Screen, st colors.Styles) {
 	e.popup.Draw(s, st)
 }
 
-// run has the parent edit side i, with the terminal released, and calls
-// done afterwards.
+// run has the parent edit side i, with the terminal released. It calls
+// done afterwards for edits in place.
 func (e *editor) run(i int) {
+	es := e.sides[i]
+	if es.copyFrom != nil {
+		e.app.startEditCopy(es)
+		return
+	}
 	side := supervise.Left
 	if i == 1 {
 		side = supervise.Right
 	}
-	es := e.sides[i]
 	err := e.app.Release(func() error {
 		return e.app.client.Edit(side, es.Rel)
 	})
@@ -247,4 +216,143 @@ func (e *editor) run(i int) {
 	if e.done != nil {
 		e.done(i)
 	}
+}
+
+// editCopy stages one file while the app shows its progress.
+type editCopy struct {
+	// side supplies the file being copied.
+	side EditSide
+	// ctx is canceled by cancel when the user cancels the copy or Run
+	// ends.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// done is closed once the copy has stopped, and err is the copy's
+	// error, which is read only after that.
+	done chan struct{}
+	err  error
+	// copied and total are the bytes copied so far and the file's size,
+	// for the progress box.
+	copied, total atomic.Int64
+}
+
+// startEditCopy starts copying the file of side into the staging file
+// in the background. The loop shows its progress, and editCopyTick starts
+// the editor once the copy is done.
+func (a *App) startEditCopy(side EditSide) {
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &editCopy{side: side, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	a.copying = c
+	tmp := a.EditCopy
+	go func() {
+		c.err = c.stage(tmp)
+		if c.err == nil {
+			c.err = ctx.Err()
+		}
+		if c.err != nil {
+			_ = tmp.Truncate(0)
+		}
+		close(c.done)
+		a.Wake()
+	}()
+}
+
+// stage fills the staging file from offset zero for the next editor launch.
+func (c *editCopy) stage(tmp *os.File) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	f, err := c.side.copyFrom.Open(c.side.Rel, false)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	c.total.Store(info.Size())
+	if err := tmp.Truncate(0); err != nil {
+		return fmt.Errorf("clearing the temporary edit file (%w)", err)
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("rewinding the temporary edit file (%w)", err)
+	}
+	if _, err := io.CopyN(tmp, editCopyReader{c.ctx, f, &c.copied}, info.Size()); err != nil {
+		// CopyN reports io.EOF when the file ends before its size.
+		if errors.Is(err, io.EOF) {
+			return errors.New("the file shrank during copying")
+		}
+		return fmt.Errorf("copying the file (%w)", err)
+	}
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	// Git readers check the object size and checksum at EOF, after the
+	// bytes counted by CopyN. Check EOF before offering the copy.
+	var extra [1]byte
+	if _, err := io.ReadFull(f, extra[:]); err != io.EOF {
+		if err != nil {
+			return fmt.Errorf("copying the file (%w)", err)
+		}
+		return errors.New("the file grew during copying")
+	}
+	return nil
+}
+
+// editCopyReader checks for cancellation between chunks and counts the bytes
+// read, as extraction does.
+type editCopyReader struct {
+	ctx    context.Context
+	src    io.Reader
+	copied *atomic.Int64
+}
+
+func (r editCopyReader) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.src.Read(b)
+	if canceled := r.ctx.Err(); canceled != nil {
+		return 0, canceled
+	}
+	r.copied.Add(int64(n))
+	return n, err
+}
+
+// editCopyTick hands a complete copy to the editor on the app's goroutine.
+// While the copy is running it asks the loop to keep refreshing the box.
+func (a *App) editCopyTick() bool {
+	c := a.copying
+	if c == nil {
+		return false
+	}
+	select {
+	case <-c.done:
+	default:
+		return true
+	}
+	a.copying = nil
+	defer c.cancel()
+	if c.err == nil {
+		defer a.EditCopy.Truncate(0)
+	}
+	if c.ctx.Err() == nil {
+		err := c.err
+		if err == nil {
+			err = a.Release(func() error { return a.client.EditCopy(path.Base(c.side.Rel)) })
+		}
+		if err != nil {
+			a.ShowError(editFailed, errorTexts(err)...)
+		}
+	}
+	return false
+}
+
+// draw shows the copy's progress in a box like the Extract box.
+func (c *editCopy) draw(s *term.Screen, st colors.Styles) {
+	box := view.ExtractBox{
+		Step: view.EditCopyRunning, Title: "Copying for editor", Current: c.side.Path,
+		Done: c.copied.Load(), Total: c.total.Load(),
+	}
+	box.Draw(s, st)
 }

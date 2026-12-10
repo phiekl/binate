@@ -27,6 +27,7 @@ func TestParseRequest(t *testing.T) {
 		{"suspend", Request{Kind: "suspend"}},
 		{`edit right "a/b c"`, Request{Kind: "edit", Side: Right, Path: "a/b c"}},
 		{`edit left "new\nline\xff"`, Request{Kind: "edit", Side: Left, Path: "new\nline\xff"}},
+		{`edit-copy "new\nline\xff"`, Request{Kind: "edit-copy", Path: "new\nline\xff"}},
 	} {
 		got, err := ParseRequest(tt.line)
 		if err != nil || got != tt.want {
@@ -36,6 +37,7 @@ func TestParseRequest(t *testing.T) {
 	for _, line := range []string{
 		"", "bogus", "screen", "screen maybe", "suspend now", "edit", "edit middle",
 		"edit left", "edit left a/b", `edit left "unterminated`, "edit left `raw`",
+		"edit-copy", "edit-copy a/b", `edit-copy "name" extra`,
 		"open", "open right",
 	} {
 		if _, err := ParseRequest(line); err == nil {
