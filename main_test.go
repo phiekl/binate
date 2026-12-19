@@ -2418,6 +2418,18 @@ func TestGitWorkTreeSession(t *testing.T) {
 
 func TestGitErrors(t *testing.T) {
 	repo := gitRepo(t)
+	// A linked work tree, whose git directory is in the main one's, and
+	// a clone with an alternate in repo.
+	other := t.TempDir()
+	linked, shared := filepath.Join(other, "linked"), filepath.Join(other, "shared")
+	for _, args := range [][]string{{"-C", repo, "worktree", "add", "-q", linked}, {"clone", "-q", "--shared", repo, shared}} {
+		cmd := exec.Command("git", args...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %q: %v\n%s", args, err, out)
+		}
+	}
+	const outside = "binate reads nothing outside the repository's top"
 	for _, tc := range []struct {
 		dir  string
 		args []string
@@ -2434,6 +2446,8 @@ func TestGitErrors(t *testing.T) {
 		{t.TempDir(), []string{"-g", "HEAD", "HEAD"}, "not a git repository"},
 		{repo, []string{"-g", "-C", "missing", "HEAD", "HEAD"}, "missing: no such file or directory"},
 		{t.TempDir(), []string{"-g", "-C", t.TempDir(), "HEAD", "HEAD"}, "not a git repository"},
+		{linked, []string{"-g", "HEAD", "."}, "is outside " + linked + ": " + outside},
+		{shared, []string{"-g", "HEAD", "."}, "is outside " + shared + ": " + outside},
 	} {
 		pt := startIn(t, tc.dir, tc.args...)
 		pt.Wait(0, tc.want)
@@ -2444,6 +2458,29 @@ func TestGitErrors(t *testing.T) {
 		if !strings.Contains(out, tc.want) || strings.Contains(out, enterScreen) {
 			t.Errorf("%q: output %q, want %q before any screen", tc.args, out, tc.want)
 		}
+	}
+}
+
+// TestGitSystemConfigError checks that a system configuration that can't
+// be read fails a comparison with the work tree, said as such.
+func TestGitSystemConfigError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file without permission")
+	}
+	repo := gitRepo(t)
+	system := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(system, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	pt := ptytest.Open(t, 100, 30)
+	cmd := binate(t, "-g", "HEAD", ".")
+	cmd.Dir = repo
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_SYSTEM="+system, "GIT_CONFIG_GLOBAL=/dev/null")
+	pt.Start(cmd)
+	want := "error: reading the git configuration of the user and the system: " + system + ": permission denied"
+	pt.Wait(0, want)
+	if code := pt.Exit(); code != 2 {
+		t.Errorf("exit status %d", code)
 	}
 }
 

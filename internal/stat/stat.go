@@ -85,7 +85,7 @@ func ReadAt(dir int, path string) (*Stat, error) {
 	if err := unix.Statx(dir, path, unix.AT_SYMLINK_NOFOLLOW, mask, &stx); err != nil {
 		return nil, &os.PathError{Op: "statx", Path: path, Err: err}
 	}
-	st := fromStatx(&stx)
+	st := FromStatx(&stx)
 	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
 		target, err := files.ReadlinkAt(dir, path)
 		st.Target = target
@@ -94,7 +94,9 @@ func ReadAt(dir int, path string) (*Stat, error) {
 	return st, nil
 }
 
-func fromStatx(stx *unix.Statx_t) *Stat {
+// FromStatx returns what stx records. It leaves Target unset, as statx
+// doesn't read a symlink's target.
+func FromStatx(stx *unix.Statx_t) *Stat {
 	ts := func(t unix.StatxTimestamp) time.Time { return time.Unix(t.Sec, int64(t.Nsec)) }
 	st := &Stat{
 		Mode:  uint32(stx.Mode),

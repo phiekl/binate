@@ -7,6 +7,7 @@ package scan
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -813,11 +814,15 @@ type statusRoot struct {
 	source.Disk
 	statuses map[string]string
 	listed   *sync.Map
-	// recorded are the entries recorded in each directory.
-	recorded map[string][]source.Recorded
+	// recorded are the entries recorded in each directory, and
+	// recordedErr the error reading them, if any.
+	recorded    map[string][]source.Recorded
+	recordedErr map[string]error
 }
 
-func (r statusRoot) Recorded(rel string) []source.Recorded { return r.recorded[rel] }
+func (r statusRoot) Recorded(rel string) ([]source.Recorded, error) {
+	return r.recorded[rel], r.recordedErr[rel]
+}
 
 func (r statusRoot) Status(_ context.Context, rel string, e *source.Entry) (source.Status, error) {
 	r.listed.Store(rel, e != nil)
@@ -965,5 +970,36 @@ func TestRecordedBelowFile(t *testing.T) {
 	}
 	if old := s.Root.Find("repl/old"); old == nil || old.Gone != File || old.Status.String() != "D " || !n.HasStatus() {
 		t.Errorf("repl/old: %+v", old)
+	}
+}
+
+// TestRecordedError checks that an error reading what a directory of the
+// side with statuses records leaves the directory unverified with the
+// error, once, and that the entries read are shown with their statuses.
+func TestRecordedError(t *testing.T) {
+	plain := tree(t, map[string]string{"d/a": "x", "d/gone": "x"})
+	disk := tree(t, map[string]string{"d/a": "x"})
+	errTree := errors.New("tree missing")
+	st := statusRoot{
+		Disk:     source.Disk(disk),
+		statuses: map[string]string{"d/gone": " D"},
+		listed:   new(sync.Map),
+		recorded: map[string][]source.Recorded{
+			"":  {{Name: "d", Mode: unix.S_IFDIR, Below: true}},
+			"d": {{Name: "a", Mode: unix.S_IFREG}, {Name: "gone", Mode: unix.S_IFREG}},
+		},
+		recordedErr: map[string]error{"d": &fs.PathError{Op: "recorded", Path: "d", Err: errTree}},
+	}
+	s := Start(source.Disk(plain), st, Options{}, nil)
+	s.Wait()
+	d := s.Root.Find("d")
+	if !errors.Is(d.R.Err, errTree) || d.R.Err.Error() != errTree.Error() || d.Mark() != '?' {
+		t.Errorf("d: %q, mark %c, want the error once and ?", d.R.Err, d.Mark())
+	}
+	if n := s.Root.Find("d/gone"); n == nil || n.R.Kind != Missing || n.Status.String() != " D" {
+		t.Errorf("d/gone = %+v, want missing with status \" D\"", n)
+	}
+	if n := s.Root.Find("d/a"); n == nil || n.State != Same {
+		t.Errorf("d/a = %+v, want the same", n)
 	}
 }

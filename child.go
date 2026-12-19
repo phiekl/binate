@@ -23,6 +23,7 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+	"pxy.se/go/git"
 
 	"pxy.se/go/binate/internal/app"
 	"pxy.se/go/binate/internal/cli"
@@ -30,7 +31,7 @@ import (
 	"pxy.se/go/binate/internal/extract"
 	"pxy.se/go/binate/internal/files"
 	"pxy.se/go/binate/internal/formats/archive"
-	"pxy.se/go/binate/internal/git"
+	"pxy.se/go/binate/internal/gitroot"
 	"pxy.se/go/binate/internal/landlock"
 	"pxy.se/go/binate/internal/scan"
 	"pxy.se/go/binate/internal/seccomp"
@@ -78,7 +79,7 @@ type child struct {
 	// process is restricted, the same for sides found from the same
 	// directory, and nil for a side on disk.
 	locs   [2]*git.Location
-	ignore git.GlobalIgnore
+	ignore git.GlobalConfig
 	// archives are the open files of the sides that are archives, and
 	// blobs the temporary files their files are copied to, as are those of
 	// archives opened in the tree, opened before the process is
@@ -256,9 +257,9 @@ func (c *child) run() (code int) {
 		a.Names = stat.LoadNames()
 	}
 	if c.in.hasWorkTree() {
-		c.ignore, err = git.ReadGlobalIgnore(os.Getenv)
+		c.ignore, err = git.ReadGlobalConfig(os.LookupEnv)
 		if err != nil {
-			return fail("reading global git ignore rules: %v", err)
+			return fail("reading the git configuration of the user and the system: %v", err)
 		}
 	}
 	if err := c.openArchives(); err != nil {
@@ -421,7 +422,7 @@ func (c *child) discover() error {
 	locs := map[string]*git.Location{}
 	for _, s := range starts {
 		if locs[s], err = git.Discover(tops[s], s); err != nil {
-			return err
+			return outsideTop(err)
 		}
 	}
 	sides := c.in.sides()
@@ -479,7 +480,7 @@ func (c *child) gitRoots() ([2]source.Root, error) {
 		if repo == nil {
 			var err error
 			if repo, err = git.Open(loc); err != nil {
-				return [2]source.Root{}, err
+				return [2]source.Root{}, outsideTop(err)
 			}
 			repos[loc] = repo
 		}
@@ -489,14 +490,14 @@ func (c *child) gitRoots() ([2]source.Root, error) {
 			if err != nil {
 				return [2]source.Root{}, err
 			}
-			roots[i] = tree
+			roots[i] = gitroot.NewWorkTree(tree, repo.Objects().Format())
 			continue
 		case inputIndex:
 			index, err := repo.OpenIndex()
 			if err != nil {
 				return [2]source.Root{}, err
 			}
-			roots[i] = index
+			roots[i] = gitroot.NewIndex(index, repo.Objects().Format())
 			continue
 		}
 		target, err := repo.Resolve(side.path)
@@ -504,7 +505,9 @@ func (c *child) gitRoots() ([2]source.Root, error) {
 			// Before the first commit, compare an empty tree, as git
 			// status lists every file as new.
 			if unborn, uerr := repo.Unborn(); uerr == nil && unborn {
-				roots[i] = git.NewTargetRoot(repo.Repo, git.Target{Mode: git.ModeTree}, "(no commits)")
+				if roots[i], err = gitroot.NewTree(repo.Objects(), git.Target{Mode: git.ModeTree}, "(no commits)"); err != nil {
+					return [2]source.Root{}, err
+				}
 				continue
 			}
 		}
@@ -521,7 +524,9 @@ func (c *child) gitRoots() ([2]source.Root, error) {
 			}
 			return [2]source.Root{}, fmt.Errorf("unable to compare %s with %s: the revision must name a full tree", side.path, other)
 		}
-		roots[i] = git.NewTargetRoot(repo.Repo, target, side.path)
+		if roots[i], err = gitroot.NewTree(repo.Objects(), target, side.path); err != nil {
+			return [2]source.Root{}, err
+		}
 	}
 	for i, side := range sides {
 		switch {
@@ -535,6 +540,30 @@ func (c *child) gitRoots() ([2]source.Root, error) {
 	}
 	return roots, nil
 }
+
+// outsideTop returns err, of finding or opening a repository, saying why
+// a path outside the repository's top is refused, where it is.
+func outsideTop(err error) error {
+	if !errors.Is(err, git.ErrOutside) {
+		return err
+	}
+	return outsideTopError{err}
+}
+
+// outsideTopError is an error of the library's for a path outside the
+// repository's top, said as binate's own rule.
+type outsideTopError struct{ err error }
+
+func (e outsideTopError) Error() string {
+	const why = "binate reads nothing outside the repository's top"
+	msg := e.err.Error()
+	if rest, ok := strings.CutSuffix(msg, ": "+git.ErrOutside.Error()); ok {
+		return rest + ": " + why
+	}
+	return msg + " (" + why + ")"
+}
+
+func (e outsideTopError) Unwrap() error { return e.err }
 
 // gitPrefixHint returns err, of resolving the revision of side, with a
 // hint where it looks like a side in another repository given with git:,

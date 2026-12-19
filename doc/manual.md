@@ -206,20 +206,32 @@ next arguments are *left* and *right* even if they start with a dash.
 With **-g**, or when run as **agitate**, by a symlink of that name, *left* and
 *right* name revisions or the work tree of the repository found from the
 current directory or **-C**.
-Before applying the sandbox, it resolves symlinks along the starting directory,
-which may read links outside the repository. It then finds the top as git finds
-it, by names without reading regular files on the way: the
-nearest of the directory and those above it with a **.git** in it, a directory
-or a file naming one, not past a file system's boundary or a directory in
-**GIT_CEILING_DIRECTORIES**, unless **GIT_DISCOVERY_ACROSS_FILESYSTEM** is true;
-or the directory itself, if a bare repository, which is told apart only there. A
-repository with any of its directories outside the top, symlinks followed, is
-refused before anything there is read: a linked work tree, whose git directory
-is in the main one's, a submodule checked out, whose git directory is in its
-superproject's, one apart from its work tree, as **git init --separate-git-dir**
-makes, or one with alternates elsewhere, as **git clone --reference** makes. An
-alternate that doesn't exist is skipped, as git skips it. Symlinks in the git
-directory to files, as an old repository's **HEAD**, are not read either.
+Before applying the sandbox, **binate** resolves symlinks along the starting
+path. This may read links outside the repository. From the resolved path it
+searches upward for the nearest directory containing a **.git** file or a
+**.git** directory with the expected entries. The search stops at a directory
+in **GIT_CEILING_DIRECTORIES** or at a file system boundary. Setting
+**GIT_DISCOVERY_ACROSS_FILESYSTEM** to true lets it cross file system
+boundaries.
+**binate** recognizes a bare repository only at the starting directory.
+During the search, it identifies Git directories by the names of their
+entries, without reading file contents. A Git directory with the expected
+entries but invalid metadata can stop the search. Git can skip it and look
+further up. A Git directory used as the comparison root, as when running from
+**repo/.git/refs**, has no work tree. A comparison involving the work tree or
+index there fails with "the repository has no work tree".
+
+**binate** rejects repositories whose Git directories or object stores resolve
+outside the repository root before reading those external directories. Examples
+include a linked work tree with metadata in the main repository, a checked-out
+submodule with metadata in its superproject, an external Git directory created
+with **git init --separate-git-dir**, and an external alternate created with
+**git clone --reference**. Missing alternates are skipped, as in Git.
+Within the Git directory, **binate** follows symlinks only
+for the **objects** directory, alternates and **info/exclude**, and only when
+they resolve within the repository root. The **pxy.se/go/git** README describes
+repository discovery and which Git features the library supports.
+
 **GIT_DIR** and **GIT_WORK_TREE** are ignored. A repository elsewhere is given
 by its directory instead, as in **~/.dotfiles@main** (see
 [Other repositories](#other-repositories)). A row at the top of the screen says
@@ -234,14 +246,15 @@ boxes. A revision naming a commit or a tag compares its tree, and one naming a
 path, as **HEAD:src**, the tree there. A revision naming a file, as
 **HEAD:README**, is refused.
 
-**binate** reads the repository itself, without running git: loose objects,
-packs and alternates, in either object format, SHA-1 or SHA-256. As in Git, an
-object in none of the packs read and not loose is looked for again in packs
-added since, as after **git gc**. It reads a
-repository of a format git reads, version 0 or 1, and refuses one with an
-extension it doesn't know, or refs stored as reftable. Nothing in the
-repository's configuration is acted on, so a repository owned by another user is
-read as any other, where git refuses it unless **safe.directory** allows it.
+**binate** uses **pxy.se/go/git** to read loose objects, packs and alternates in
+SHA-1 and SHA-256 repositories without running Git. When an object is missing
+from loose storage and known packs, **binate** checks for packs added since it
+opened the repository, such as those created by **git gc**. It supports
+repository format versions 0 and 1 and rejects unknown extensions and reftable
+refs. It confines reads requested by the repository's configuration to the
+repository root and skips external commands named there, including filter
+drivers. **binate** reads repositories owned by other users. Git uses
+**safe.directory** to allow access to such repositories.
 
 A revision is written as for **git rev-parse**:
 
@@ -288,6 +301,14 @@ differences are shown, so that two revisions of a clone without blobs can be
 compared. Files in a revision open in the editor as read-only copies (see
 [Editing](#editing)).
 
+**binate** rejects a tree as corrupt if it contains a name that Git would
+refuse to check out on Linux with **core.protectNTFS** on and
+**core.protectHFS** off, regardless of the repository's settings. This
+includes **.git** in any case and names that can refer to it on NTFS, such as
+**.git.** and **git~1**. The same rule applies to **.gitmodules** and its
+alternate names when the entry is a symlink. **binate** reports a listing error
+for the directory and marks entries on the other side as unverified.
+
 An error resolving a revision is written before the screen is taken.
 
 ### Work tree
@@ -307,28 +328,49 @@ allowed by Git's ignore rules. Rules are read from each directory's
 global ignore file, in decreasing precedence. A deeper **.gitignore** takes
 precedence over an ancestor's. With **core.ignoreCase** set, patterns match
 ASCII letters of either case, as in Git. The global path comes from
-**core.excludesFile** set directly in the user's Git configuration or the
-system's, **/etc/gitconfig** unless **GIT_CONFIG_NOSYSTEM** is set, or from
-**$XDG_CONFIG_HOME/git/ignore** by default, with **~/.config** as the fallback
-for **XDG_CONFIG_HOME**. A **core.excludesFile** in the repository's own
-configuration takes precedence. The repository's file is read only within the
-top, and one outside it gives no global rules. A symlink in place of a
+**core.excludesFile** in the user's or the system's Git configuration, or from
+**$XDG_CONFIG_HOME/git/ignore** by default, as in Git. **binate** reads the
+user's and system's configuration before opening the repository. It follows
+**include.path** and skips **includeIf**. As in Git, it skips a user
+configuration file when permissions deny access. Other errors reading a
+configuration file cause **binate** to exit before comparing the work tree.
+It also exits if it can't expand a **~**_user_ path from the configuration.
+A **core.excludesFile** in the repository's own configuration takes
+precedence. **binate** reads that excludes file only if it resolves within
+the repository root. A symlink in place of a
 **.gitignore** is ignored, while an excludes file is opened through symlinks
 that stay within the top, as Git does. As in Git, an ignore file that can't be
 read adds no rules. A tracked file in an ignored directory remains visible. Git
-metadata and untracked directories with no visible files are left out.
+metadata and untracked directories with no visible files are left out. A
+**.GIT** directory, or **.git** in another case, is listed as untracked, as Git
+lists it, unless **core.ignoreCase** is set. Untracked FIFOs, sockets and
+devices, and a directory holding nothing else, are left out, as Git leaves them
+out.
+
+If a tree of **HEAD** can't be read, as where its object is missing, the
+directory it records shows the error and is marked **?**, unless its own
+attributes differ. The entries the index records there are still shown with
+their statuses, which show the error too where they need the tree.
 
 The index determines which paths are tracked. Versions 2 through 4 in SHA-1 and
 SHA-256 repositories are supported. A split or sparse index is reported as an
 error. As in Git, a skip-worktree entry is compared as the index records it, and
-a skip-worktree **.gitignore** missing from disk is read from the index. In a
-sparse checkout, a skip-worktree file present on disk is read from disk. A file
-marked with **git update-index --assume-unchanged** is compared as the index
-records it too, as **git diff** compares it, even in a sparse checkout and where
-deleted from disk. A **.gitignore** so marked and missing from disk adds no
-rules, as in Git. A rescan reloads the index and the repository's ignore files
-as part of the new scan, which shows an error reading them at the top. The
-user's global file outside the repository is read when the comparison starts.
+a skip-worktree **.gitignore** missing from disk is read from the index. The
+exception is a skip-worktree entry with a file or symlink on disk in place of a
+parent directory. **binate** shows it as missing from the work tree, and as only
+in **HEAD** where **HEAD** records it, while **git status** reports only the
+untracked file or symlink in its way. A file marked with
+**git update-index --assume-unchanged** is compared as the index records it too,
+as **git diff** compares it, even where deleted from disk. A directory in place
+of a file compared as the index records it is read from disk where it has
+something to list, as Git lists the untracked files in it, and the file then
+differs as a type change. A skip-worktree or assume-unchanged entry has the size
+of its blob, by which files of different sizes differ without being read, or
+none known where the blob is missing, as in a partial clone. A rescan reloads
+the index and the repository's ignore files as part of the new scan, which shows
+an error reading them at the top. The user's and the system's files outside the
+repository, as their configuration and attributes files, are read when the
+comparison starts.
 
 Files are compared by their on-disk bytes, without Git attribute filters.
 Opposite a revision or the index, a file whose size, times, inode and owner
@@ -340,33 +382,42 @@ change. As in Git, the second is whole. A file Git filters as it stages it, as
 for line endings, is always read, as its blob may hold other bytes than the
 disk. Its attributes tell, as Git assigns them from the repository's
 **info/attributes**, the **.gitattributes** files in its directory and those
-above it, on disk or else in the index, and the user's and the system's
-attributes files, with macros. A **core.attributesFile** in the repository's own
-configuration takes the place of the user's file. It is read only within the
-top, as the repository's excludes file is. One outside the top can't be read,
-and every file is then taken as filtered. Git filters a file where **text**, or
-else **crlf**, is set, **auto** or **input**, or is not unset and **eol** or
-**core.autoCRLF** is set. It also filters a file with **ident**,
-**working-tree-encoding** or a **filter** whose driver is configured to clean.
-Where an attributes file can't be read, every file is taken as filtered. A file
-whose blob's size is not its own is read too, as filters that applied when it
-was staged, and no longer, would change it. Nothing records which filters
-applied when a file was staged, and a filter that keeps a file's size and no
-longer applies can leave a difference unseen. **git status** misses it too,
-unless the file was modified in the second the index was last written. A file's
-executable bit is compared using the modes Git records. With **core.fileMode**
-set to false, a file's executable bit comes from the index as in Git, and an
-untracked file is not executable. Symlinks are compared by their targets. A
-checked-out submodule is compared by its HEAD when that can be read within the
-repository's top. The directory of an uninitialized submodule stands for its
-commit in the index. A submodule with no commits stands for its commit in the
-index, as in Git. An untracked directory whose **.git** is a valid git
-directory, a symlink to one or a file naming one is shown as a submodule at its
-HEAD, with **(no commits)** if it has none, as Git shows it as one entry. Its
-HEAD is read in its own object format, which may differ from the repository's,
-as for a SHA-256 repository in a SHA-1 work tree. Its refs may be stored as
-reftable, which the repository compared can't. Both sides of the comparison are
-read-only.
+above it, on disk or else in the index, and the user's attributes file and the
+system's, **/etc/gitattributes** unless **GIT_ATTR_NOSYSTEM** is true, with
+macros. **GIT_CONFIG_NOSYSTEM**, **GIT_ATTR_NOSYSTEM**, **GIT_CONFIG_GLOBAL**
+and **GIT_CONFIG_SYSTEM** are read as Git reads them, and a value of the first
+two that is not a boolean makes **binate** exit with an error. A
+**core.attributesFile** in the repository's own configuration takes the place of
+the user's file. It is read only within the top, as the repository's excludes
+file is. One outside the top can't be read, and every file is then taken as
+filtered. Git filters a file where **text**, or else **crlf**, is set, **auto**
+or **input**, or is not unset and **eol** or **core.autoCRLF** is set. It also
+filters a file with **ident**, **working-tree-encoding** or a **filter** whose
+driver is configured to clean. A file whose **filter** names a driver that isn't
+configured is taken as filtered too, as the driver may have been when the file
+was staged. If an attributes file can't be read, **binate** treats every file
+as potentially filtered. If access to the user's attributes file is denied,
+**binate** skips that file, as Git does. A file whose blob's size differs from
+its own is read too, as filters that applied when it was staged, and no longer,
+would change it. Nothing records which filters applied when a file was staged,
+and a filter that keeps a file's size and that no attribute names any more can
+leave a difference unseen. **git status** misses it too, unless the file was
+modified in the second the index was last written. A file's executable bit is
+compared using the modes Git records. With **core.fileMode** set to false, a
+file's executable bit comes from the index as in Git, and an untracked file is
+not executable. Symlinks are compared by their targets. With **core.symlinks**
+set to false, a regular file where the index records a symlink is taken as that
+symlink, as **git status** compares it. A checked-out submodule is compared by
+its HEAD when that can be read within the repository's top. The directory of an
+uninitialized submodule stands for its commit in the index. A submodule with no
+commits stands for its commit in the index, as in Git. An untracked directory
+whose **.git** is a valid git directory, a symlink to one or a file naming one
+is shown as a submodule at its HEAD, as Git shows it as one entry. It shows
+**(no commits)** if it has none, and also where its git directory is outside the
+top, as its HEAD can't be read there. Its HEAD is read in its own object format,
+which may differ from the repository's, as for a SHA-256 repository in a SHA-1
+work tree. Its refs may be stored as reftable, which the repository compared
+can't. Both sides of the comparison are read-only.
 
 ### Status
 
@@ -508,9 +559,12 @@ format: **commit** and its object name, **Merge:** and its parents abbreviated
 if it has more than one, **Author:** and **Date:**, the time authored in its own
 zone, then the message, indented by four spaces, tabs expanded and spaces at the
 ends of lines left out. The author is as recorded: a **.mailmap** is not read,
-and signatures are neither shown nor checked. The text is in a box across the
-screen, after a blank line, its lines broken to fit; **j**, **k**, **PgDn**,
-**PgUp**, **gg**, **G** and their alternatives scroll it, and **Esc** goes back.
+and signatures are neither shown nor checked. Like Git, **binate** omits an
+unreadable author field. It also omits the author and date when both the name
+and email are empty and the date is unreadable. Git displays **Author:  <>**
+and the epoch in that case. The text appears in a box across the screen after
+a blank line, with lines wrapped to fit. **j**, **k**, **PgDn**, **PgUp**,
+**gg**, **G** and their alternatives scroll it, and **Esc** goes back.
 
 **Stat** shows the files the commit changed as
 **git show --stat --summary --diff-merges=first-parent --no-renames** does,
@@ -1328,11 +1382,11 @@ per row:
 A work tree compared with a git revision shows the path, type, size, mode and
 mtime, leaving out the owner, links, inode and other times, which Git neither
 records nor compares. After the path, a **git** row says the entry's status in
-words, as **modified, not staged** or **added, staged, then modified, not
-staged**, and **modified, partly staged** for **MM** (see [Status](#status)). A
-side in a git revision shows only the path, type, size and mode, which is all
-git records, and then, if the revision names a commit, the commit that last
-changed the entry, found in the background:
+words, as **modified, not staged** or
+**added, staged, then modified, not staged**, and **modified, partly staged**
+for **MM** (see [Status](#status)). A Git revision shows the path, type, size
+and mode. If the revision names a commit, **binate** looks up the commit that
+last changed the entry in the background and displays its details.
 
 - **commit**: its object name.
 - **author**: who made the change, by name and email, as **git show** shows it.
@@ -2230,9 +2284,14 @@ The child restricts itself with Landlock before it reads any input:
   signalled, nor an abstract unix socket outside it reached, as far as the
   kernel's Landlock ABI restricts each (see below).
 - **/etc/passwd** and **/etc/group**, which name the owners in the panels, are
-  read before the restriction when a disk side is shown. A work-tree
-  comparison also reads the user's global Git ignore configuration and rules
-  before restricting access.
+  read before the restriction when a disk side or a work tree is shown. A
+  work-tree comparison also reads, before restricting access, the user's and the
+  system's Git configuration files and the files they include with
+  **include.path**, the user's excludes file, and the user's attributes file and
+  the system's, **/etc/gitattributes** (see [Work tree](#work-tree)). It reads
+  **/etc/passwd** for a **~**_user_ in a path these files name. An excludes or
+  attributes file named by a relative path is read from the top later, after the
+  restriction, as are the repository's own files.
 - The child opens the archive and its temporary file before applying Landlock,
   and a temporary file for each other side, **/dev/null** too, for archives
   opened in the tree (see [Opening](#opening)). These open files need no
@@ -2305,6 +2364,13 @@ since the scan is followed to where the symlink leads, which Landlock keeps
 within the sides. Edits are not affected, as the file to edit is reached from
 the side given without following symlinks, and refused through one. A git work
 tree is read from its top, kept open, without following symlinks.
+
+A repository is kept open until **binate** exits, across rescans. A pack that
+**git gc** deletes in the meantime stays open, with its index mapped into
+memory, as **pxy.se/go/git** keeps the packs it has read open until the
+repository is closed. Each **git gc** during a session therefore holds one more
+file descriptor and mapping, and the disk space of the deleted packs is freed
+only once **binate** exits. This is a known limitation that should be fixed.
 
 Prefix a filename with **./** to prevent its first colon from being interpreted
 as a backend prefix. The archive selector rules still apply. If the whole path

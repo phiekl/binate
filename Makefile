@@ -85,8 +85,6 @@ FUZZMINIMIZETIME ?= 5s
 FUZZ_TESTS := \
 	display:FuzzContent display:FuzzContentPartial display:FuzzName display:FuzzStderr display:FuzzShellQuote \
 	term:FuzzParseKey diff:FuzzLines diff:FuzzInline \
-	git:FuzzParseTree git:FuzzLooseHeader git:FuzzApplyDelta git:FuzzParseEntry git:FuzzIndex \
-	git:FuzzParseConfig git:FuzzResolve git:FuzzCommitGraph \
 	formats/cpio:FuzzRead \
 	formats/disk:FuzzRead \
 	formats/erofs:FuzzRead \

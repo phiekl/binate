@@ -8,6 +8,7 @@ import (
 	stdzip "archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"pxy.se/go/binate/internal/source"
 	"pxy.se/go/binate/internal/stat"
 	"pxy.se/go/compress/xz"
+	"pxy.se/go/git"
 )
 
 // stopAtFile is a zip archive in memory, opened in the tree as a file of
@@ -291,5 +293,30 @@ func TestIsArchive(t *testing.T) {
 	}
 	if _, err := isArchive(open("c.tar.xz", xzTar), nil); !errors.As(err, new(*archive.DictLimitError)) {
 		t.Errorf("over the dictionary limit: %v", err)
+	}
+}
+
+// TestOutsideTop checks that an error of a path outside the repository's
+// top says binate's rule in place of the library's words where they end
+// it, and after it otherwise, still wrapping the library's error. Other
+// errors are kept as they are.
+func TestOutsideTop(t *testing.T) {
+	const why = "binate reads nothing outside the repository's top"
+	other := errors.New("other")
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("/a is outside /top: %w", git.ErrOutside), "/a is outside /top: " + why},
+		{fmt.Errorf("%w, at /a", git.ErrOutside), git.ErrOutside.Error() + ", at /a (" + why + ")"},
+		{other, "other"},
+	} {
+		err := outsideTop(tc.err)
+		if err.Error() != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.err, err, tc.want)
+		}
+		if !errors.Is(err, tc.err) {
+			t.Errorf("%q: the error isn't wrapped", tc.err)
+		}
 	}
 }

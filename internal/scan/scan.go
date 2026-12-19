@@ -643,8 +643,11 @@ func (s *Scan) list(n *Node) {
 	wg.Wait()
 	// Entries recorded for statuses, on neither side, are shown for them.
 	gone, below := map[string]Kind{}, map[string]bool{}
+	var recordedErr error
 	if s.statuses != nil {
-		for _, r := range s.statuses.Recorded(dir) {
+		var recorded []source.Recorded
+		recorded, recordedErr = s.statuses.Recorded(dir)
+		for _, r := range recorded {
 			if s.excluded(r.Name) {
 				continue
 			}
@@ -687,6 +690,9 @@ func (s *Scan) list(n *Node) {
 	if rErr != nil {
 		n.R.Err = rErr
 	}
+	// What the side with statuses records and can't be read leaves the
+	// directory unverified, as entries may be missing from it.
+	addErr(n.Side(s.statusRight), files.UnwrapPath(recordedErr))
 	s.mu.Unlock()
 
 	for _, c := range children {
@@ -720,18 +726,27 @@ func (s *Scan) readStatus(n *Node, p string) {
 	}
 	s.mu.Lock()
 	n.Status = status
-	if err != nil {
-		sd := n.Side(s.statusRight)
-		sd.Err = errors.Join(sd.Err, files.UnwrapPath(err))
-	}
+	addErr(n.Side(s.statusRight), files.UnwrapPath(err))
 	s.mu.Unlock()
 	s.notify(false)
 }
 
+// addErr adds err, if any, to the error of sd, unless sd has one that
+// says the same already, as where a directory's listing, what it records
+// and its status fail for one cause.
+func addErr(sd *Side, err error) {
+	if err == nil || sd.Err != nil && slices.Contains(strings.Split(sd.Err.Error(), "\n"), err.Error()) {
+		return
+	}
+	sd.Err = errors.Join(sd.Err, err)
+}
+
 // recordedKind returns the type the side with statuses records n as, or a
-// file's if it records none.
+// file's if it records none. An error reading what is recorded leaves
+// those that could be read, and the directory's listing shows the error.
 func (s *Scan) recordedKind(n *Node) Kind {
-	for _, r := range s.statuses.Recorded(n.Parent.Path()) {
+	recorded, _ := s.statuses.Recorded(n.Parent.Path())
+	for _, r := range recorded {
 		if r.Name == n.Name {
 			return kindOf(r.Mode)
 		}

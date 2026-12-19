@@ -117,10 +117,11 @@ type Entry struct {
 	// or times of it, as a directory it doesn't list, which aren't compared
 	// (see stat.Stat).
 	Implied bool
-	// Ino and Ctime are the inode and status change time of an entry on
-	// disk, which a work tree's status compares, or zero.
-	Ino   uint64
-	Ctime time.Time
+	// Ino is the inode number of an entry on disk, or zero.
+	Ino uint64
+	// Raw is what the root read of the entry for its own use, as a git
+	// work tree keeps what its Status compares, or nil.
+	Raw any
 	// Note, if set, says what an entry of an archive is (see stat.Stat).
 	Note string
 }
@@ -246,7 +247,7 @@ func (d Disk) Entry(rel string, follow bool) (Entry, error) {
 	}
 	e := Entry{
 		Mode: st.Mode, Size: st.Size, Uid: st.Uid, Gid: st.Gid, Rdev: uint64(st.Rdev), // uint32 on mips64
-		Mtime: time.Unix(st.Mtim.Unix()), Ino: st.Ino, Ctime: time.Unix(st.Ctim.Unix()),
+		Mtime: time.Unix(st.Mtim.Unix()), Ino: st.Ino,
 	}
 	if st.Mode&unix.S_IFMT == unix.S_IFLNK {
 		e.Target, err = os.Readlink(p)
@@ -424,8 +425,9 @@ type Statuses interface {
 	Status(ctx context.Context, rel string, e *Entry) (Status, error)
 	// Recorded returns the entries the directory at rel holds as recorded
 	// apart from the root, as in a commit or index, which the root may
-	// not list but may have a status, as a file deleted.
-	Recorded(rel string) []Recorded
+	// not list but may have a status, as a file deleted. Where some of
+	// them can't be read, it returns the others with the error.
+	Recorded(rel string) ([]Recorded, error)
 }
 
 // Recorded is an entry as Statuses records it: its name and the type

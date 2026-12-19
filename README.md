@@ -306,6 +306,7 @@ binate has no TUI library, and builds on these packages:
 - `pxy.se/go/fatfs` reads FAT file systems.
 - `pxy.se/go/iso9660` reads ISO 9660 images.
 - `pxy.se/go/diskpart` reads partition tables.
+- `pxy.se/go/git` reads git repositories without running git.
 - The line diff is Go's `internal/diff`, changed to return line operations
   (BSD-3-Clause, see [LICENSES](LICENSES)).
 

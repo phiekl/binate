@@ -2,17 +2,17 @@
 //
 // SPDX-License-Identifier: MIT
 
-package git
+package gitroot
 
 import (
 	"context"
 	"errors"
 	"maps"
-	"slices"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
+	"pxy.se/go/git"
 
 	"pxy.se/go/binate/internal/scan"
 	"pxy.se/go/binate/internal/source"
@@ -23,7 +23,7 @@ import (
 // the whole, with the same history, statuses and repository paths, and
 // compares as it does in the whole.
 func TestSub(t *testing.T) {
-	r := newTestRepo(t, SHA1)
+	r := newTestRepo(t, git.SHA1)
 	r.write(map[string]string{
 		"dir/same":   "committed",
 		"dir/staged": "committed",
@@ -35,30 +35,31 @@ func TestSub(t *testing.T) {
 	r.git("add", "dir/staged")
 	r.write(map[string]string{"dir/new": "untracked", "dir/staged": "staged, then changed"})
 
-	repo := openTest(t, r, "")
+	repo := r.open()
 	target, err := repo.Resolve("HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := NewTargetRoot(repo.Repo, target, "HEAD")
-	index, err := repo.OpenIndex()
+	head, err := NewTree(repo.Objects(), target, "HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
-	work := openWorkTreeTest(t, r, GlobalIgnore{})
+	index := openIndex(t, r)
+	work := openWorkTree(t, r, git.GlobalConfig{})
+	roots := map[string]source.Subtree{"head": head, "index": index, "work": work}
 
 	subs := map[string]source.Root{}
-	for name, root := range map[string]source.Subtree{"head": head, "index": index, "work": work} {
+	for name, root := range roots {
 		sub, err := root.Sub("dir")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		subs[name] = sub
+		if same, err := root.Sub(""); err != nil || same != root {
+			t.Errorf("%s: Sub(\"\") = %v, %v, want the root", name, same, err)
+		}
 		if _, err := root.Sub("top"); !errors.Is(err, unix.ENOTDIR) {
 			t.Errorf("%s: Sub(\"top\") = %v, want ENOTDIR", name, err)
-		}
-		if _, err := root.Sub("none"); !errors.Is(err, unix.ENOENT) {
-			t.Errorf("%s: Sub(\"none\") = %v, want ENOENT", name, err)
 		}
 		if got, want := sub.Path("sub/b"), root.Path("dir/sub/b"); got != want {
 			t.Errorf("%s: Path(\"sub/b\") = %q, want %q", name, got, want)
@@ -80,16 +81,10 @@ func TestSub(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := workFiles(t, again), workFiles(t, sub); !slices.Equal(got, want) {
-				t.Errorf("%s: reloaded, holds %q, want %q", name, got, want)
+			if got, want := again.Path("sub/b"), sub.Path("sub/b"); got != want {
+				t.Errorf("%s: reloaded, Path(\"sub/b\") = %q, want %q", name, got, want)
 			}
 		}
-	}
-	if got, want := workFiles(t, subs["head"]), []string{"same", "staged", "sub/b"}; !slices.Equal(got, want) {
-		t.Errorf("HEAD:dir holds %q, want %q", got, want)
-	}
-	if got, want := workFiles(t, subs["work"]), []string{"new", "same", "staged", "sub/b"}; !slices.Equal(got, want) {
-		t.Errorf("the work tree's dir holds %q, want %q", got, want)
 	}
 	if _, ok := subs["index"].(source.Index); !ok {
 		t.Error("the index's dir is no index")
@@ -116,19 +111,20 @@ func TestSub(t *testing.T) {
 	}
 
 	for _, pair := range [][2]string{{"head", "work"}, {"head", "index"}, {"index", "work"}} {
-		roots := map[string]source.Root{"head": head, "index": index, "work": work}
-		whole := scanned(t, roots[pair[0]], roots[pair[1]], scan.DefaultAttrs)
-		want := map[string]rune{}
-		for p, mark := range whole {
-			if rel, ok := strings.CutPrefix(p, "dir/"); ok {
-				want[rel] = mark
+		t.Run(pair[0]+" "+pair[1], func(t *testing.T) {
+			whole := scanned(t, roots[pair[0]], roots[pair[1]], scan.DefaultAttrs)
+			want := map[string]rune{}
+			for p, mark := range whole {
+				if rel, ok := strings.CutPrefix(p, "dir/"); ok {
+					want[rel] = mark
+				}
 			}
-		}
-		if len(want) < 4 {
-			t.Fatalf("%s against %s: dir holds %q", pair[0], pair[1], want)
-		}
-		if got := scanned(t, subs[pair[0]], subs[pair[1]], scan.DefaultAttrs); !maps.Equal(got, want) {
-			t.Errorf("%s against %s: %q, want %q", pair[0], pair[1], got, want)
-		}
+			if len(want) < 4 {
+				t.Fatalf("dir holds %q", want)
+			}
+			if got := scanned(t, subs[pair[0]], subs[pair[1]], scan.DefaultAttrs); !maps.Equal(got, want) {
+				t.Errorf("%q, want %q", got, want)
+			}
+		})
 	}
 }

@@ -83,7 +83,9 @@ waits for it.
   Two directories compared
   without `-g` show files that a `.gitignore`, a repository's exclude file and
   the user's global one would hide in a work tree, as `git check-ignore`
-  confirms when git is installed.
+  confirms when git is installed. A system configuration that can't be read
+  fails a comparison with the work tree, with an error naming the user's and
+  the system's configuration.
 - **Diff view:** opened from the tree's menu, with the paths in the panels,
   binary input, and a file on one side only.
 - **Inputs:** Child input encoding preserves explicit `cpio:`, `disk:`,
@@ -168,7 +170,10 @@ waits for it.
   times even when asked. Two work trees, the same index on both
   sides, also through a symlink, a directory in no repository, a revision naming
   a file and `-q` with a `git:` side are refused, and a `git:` side under `-g`
-  fails with a hint to drop the prefix.
+  fails with a hint to drop the prefix. A linked work tree and a clone with an
+  alternate in another repository are refused, saying that binate reads
+  nothing outside the repository's top. That rule replaces the library's words
+  where they end such an error, and follows them otherwise.
 - **Tar archives:** The restricted child reads plain archives and archives
   compressed with gzip, xz, lzma, zstd and lz4. The tests compare an archive
   with its source tree, another directory, another archive and a revision using
@@ -367,7 +372,9 @@ waits for it.
   for every entry of the side having them, left or right, with or without its
   entry, and again on a re-check, and entries recorded on neither side added,
   unmarked, except those excluded, and listed below a file that has some
-  recorded below it.
+  recorded below it. An error reading what a directory records leaves the
+  directory with the error, once, and the entries read are shown with their
+  statuses.
 
   Timestamp tests cover exact comparison, archive precision of 100 nanoseconds,
   one microsecond, one second and two seconds, rounding in both directions and
@@ -383,53 +390,44 @@ waits for it.
   in what is compared and what the panels show. A directory of a disk side, as
   one opened, is on disk at its path and keeps the modes git records, also
   compared as git. A symlink in place of one is refused.
-- **git:** reading a repository as git reads it, compared, where git is
-  installed, with what git itself reads in repositories made for each test:
-  loose objects, in SHA-1 and SHA-256, checked for their header, size and zlib
-  checksum, trees, with modes normalized and names git wouldn't check out
-  refused, and commits and tags peeled to their trees; objects in packs, before
-  loose ones, stored whole or as deltas at offsets or named, with large offsets,
-  an index truncated while mapped and objects missing as errors; objects in
-  alternates, searched depth first and each once; a tree as a side of the
-  comparison, with git's modes and no times or owners, two commits compared, and
-  a commit and its checkout differing in nothing git records; finding a
-  repository from a directory up, bare or through a gitfile, whatever
-  `GIT_DIR` says, its format and configuration, refusing reftable, and
-  resolving revisions, ambiguous abbreviations included, and paths ending in a
-  slash, `.` or `..` only as trees, as git rev-parse does. Fuzzing checks that
-  parsing trees and loose objects' headers, deltas, pack entries' headers and
-  indexes, and configuration and revisions never panics. A directory of a
-  commit's tree, the index or the work tree, as one opened, holds what is
-  below it, named as in the whole, with the same history, statuses, content
-  IDs and repository paths, reloads as itself, and compares as it does in the
-  whole. Only a directory opens.
-- **git work tree:** path visibility checked against Git across index versions
-  and hash formats, nested and global ignore rules, tracked paths in ignored
-  directories, unsupported indexes, rescans, and symlink confinement. Each
-  path's status is checked against **git status --porcelain** in both hash
-  formats, for staged and unstaged changes, deletions, type changes, untracked
-  and intent-to-add files, a conflict, a file rewritten unchanged and a file in
-  place of a tracked directory, a directory staged in place of a file, and a
-  file changed as the index was written is read, as is one modified earlier in
-  the second the index was written. Files unchanged since staged, and
-  skip-worktree files, have their blob's ID, and changed and intent-to-add files
-  have none, and a scan against HEAD reads the changed ones and finds them
-  different. Files have no ID where core.autoCRLF or attributes that filter
-  apply, from their directory or above it, tracked or not, info/attributes or
-  outside the repository, which the system's configuration may name, as Git
-  assigns them, with later lines, deeper files and info/attributes taking
-  precedence, macros defined at the top only, quoted patterns, and filter
-  drivers only where configured, but do where attributes only set diff drivers,
-  are unset or unspecified, or match other paths. A file filtered as staged and
-  modified earlier in the second the index was written is unchanged, as in Git,
-  and is read once attributes no longer filter it, and a CRLF file committed as
-  text differs from its LF blob, also once the attributes are removed, by its
-  blob's size, and core.autoCRLF given as a key alone is on. A rescan finds HEAD
-  again after a commit with packed refs, hashing stops once canceled, and
-  against an older revision, entries staged for deletion or added and then
-  deleted are found on neither side, and those of a directory a staged file
-  replaced below the file, also once it is deleted. Terminal tests open the diff
-  on a file whose staged and on-disk contents differ.
+- **git:** Integration tests cover how `internal/gitroot` presents Git trees,
+  the index and the work tree as comparison inputs, in repositories git makes
+  for each test. The `pxy.se/go/git` library has its own tests for reading
+  repositories and fuzzing its parsers. binate's tests check Git's modes, the
+  absence of times and owners in recorded entries, sizes retrieved through stat
+  calls, content IDs, and path and error labels such as `HEAD:dir/file` and
+  `:file`. They compare two commits and a commit with its unchanged checkout,
+  check that missing blobs produce file errors, and compare submodules by commit
+  ID. They also check a path's last change, a commit's trees before and after
+  the change, and the message and diff stat shown by
+  **git show --stat --summary**.
+
+  A symlink remains a symlink even if its blob is missing. Paths through
+  symlinks are refused in Git trees, the index and the work tree. Opening a
+  directory as its own comparison preserves the displayed paths, repository
+  paths, history, statuses and content IDs. Reloading and comparing that
+  directory give the same results as in the full comparison. Opening a file as a
+  directory fails.
+- **git work tree:** Tests check status using the entry captured during the
+  scan. A missing entry is treated as absent from disk, and the root has no
+  status. An unchanged file shares its staged blob ID with the tree version,
+  while a changed file has no content ID. Entries recorded in the index and
+  **HEAD** retain Git's modes. Assume-unchanged and skip-worktree entries retain
+  the indexed mode and open from their blobs. The quick comparison and panels
+  use the blob size if it is available.
+
+  A checked-out submodule is represented by its commit, and listing it fails as
+  for a file. A regular file opens as an `*os.File` with its on-disk stat
+  information. A directory, symlink or FIFO in its place is refused without
+  blocking. A listing that fails partway keeps the entries already read and its
+  error, even if the directory is removed right after. An unreadable index
+  produces no recorded entries and reports errors for them, for listing and for
+  status. A directory recorded only in **HEAD** reports an error if its tree
+  object is missing. If the top tree of **HEAD** is missing, a tracked file
+  deleted from disk is still shown, and the top reports the error. A reloaded
+  work tree has the statuses git gives after files are changed, staged and
+  ignored. Terminal tests open a diff for a file whose staged and on-disk
+  contents differ.
 - **formats/archive:** Shared tests cover storing file contents sequentially
   in the temporary file and preserving populated directories, or all
   directories when `KeepDirectories` is enabled. `Puts` determines
