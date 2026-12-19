@@ -386,6 +386,11 @@ func AsDisk(root Root) (Disk, bool) {
 // neither, or one not compared.
 type Status struct {
 	Staged, Unstaged byte
+	// Conflict reports whether the entry has conflict stages in the
+	// index. Git gives "DD" of a conflict where both sides deleted the
+	// path, and of a path that git add -N added again after it was
+	// deleted from the index and from disk, which isn't one.
+	Conflict bool
 }
 
 // IsZero reports whether s is no status: none to show.
@@ -405,10 +410,13 @@ func (s Status) String() string {
 // Untracked reports whether s is of an untracked entry.
 func (s Status) Untracked() bool { return s.Staged == '?' && s.Unstaged == '?' }
 
-// Unmerged reports whether s is of an entry with a merge conflict.
+// Unmerged reports whether s is of an entry with a merge conflict. Of
+// "DD", only one with Conflict is.
 func (s Status) Unmerged() bool {
 	switch s.String() {
-	case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
+	case "DD":
+		return s.Conflict
+	case "AU", "UD", "UA", "DU", "AA", "UU":
 		return true
 	}
 	return false

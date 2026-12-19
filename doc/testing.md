@@ -410,11 +410,13 @@ waits for it.
   directory fails.
 - **git work tree:** Tests check status using the entry captured during the
   scan. A missing entry is treated as absent from disk, and the root has no
-  status. An unchanged file shares its staged blob ID with the tree version,
-  while a changed file has no content ID. Entries recorded in the index and
-  **HEAD** retain Git's modes. Assume-unchanged and skip-worktree entries retain
-  the indexed mode and open from their blobs. The quick comparison and panels
-  use the blob size if it is available.
+  status. **DD** is unmerged if both sides of a merge deleted the path.
+  binate displays **deleted** if `git add -N` re-adds a path removed from
+  the index and disk. An unchanged file shares its staged blob ID with the
+  tree version, while a changed file has no content ID. Entries recorded in the
+  index and **HEAD** retain Git's modes. Assume-unchanged and skip-worktree
+  entries retain the indexed mode and open from their blobs. The quick
+  comparison and panels use the blob size if it is available.
 
   A checked-out submodule is represented by its commit, and listing it fails as
   for a file. A regular file opens as an `*os.File` with its on-disk stat
@@ -880,11 +882,12 @@ waits for it.
   and the letters of a git status only with statuses, git statuses before the
   types on either side in git's colours, said in words in an empty cell on
   either side, once for an untracked directory, entries on neither side dimmed,
-  a deleted file kept untracked only by a file in its place, and in the panel's
-  git row, the Edit popup drawn like Help without rules, its selection over the
-  path alone, with escaped and shortened paths, the Compare popup's rows, their
-  boxes and highlighted letters, and attributes not recorded in git revisions or
-  in the archive, the diff view's panels following the set, the red error popup
+  a deleted file kept untracked only by a file in its place, a **DD** that is
+  no conflict as deleted, and in the panel's git row, the Edit popup drawn like
+  Help without rules, its selection over the path alone, with escaped and
+  shortened paths, the Compare popup's rows, their boxes and highlighted
+  letters, and attributes not recorded in git revisions or in the archive, the
+  diff view's panels following the set, the red error popup
   with its text wrapped at spaces, at 80 columns where the screen is wide
   enough, and escaped, and more than one text as a list, and the quit prompt as
   dialog(1) draws it, in full and compact, with its focused button and the x of

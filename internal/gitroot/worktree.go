@@ -189,7 +189,7 @@ func (r *WorkTree) Status(ctx context.Context, rel string, e *source.Entry) (sou
 	if err != nil {
 		return source.Status{}, pathError("status", r.Path(rel), err)
 	}
-	return source.Status{Staged: s.Staged, Unstaged: s.Unstaged}, nil
+	return source.Status{Staged: s.Staged, Unstaged: s.Unstaged, Conflict: s.Unmerged()}, nil
 }
 
 // rawEntry returns the library's entry Entry kept in e, if it kept one.

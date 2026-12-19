@@ -1380,6 +1380,7 @@ func TestStatusText(t *testing.T) {
 		{"A ", true, "added, staged"},
 		{" M", true, "modified, not staged"},
 		{"MM", true, "modified, partly staged"},
+		{"DD", false, "deleted"},
 		{"AD", false, "added, staged, then deleted, not staged"},
 		{"D ", false, "deleted, staged"},
 		{"D ", true, "deleted, staged, kept untracked"},

@@ -54,6 +54,12 @@ func StatusText(st source.Status, present bool) string {
 	case st.Unmerged():
 		return unmergedText[st.String()]
 	}
+	if st.Staged == 'D' && st.Unstaged == 'D' {
+		// A path "git add -N" added again after it was deleted from
+		// the index and from disk is deleted, staged and not, and is
+		// no conflict.
+		return "deleted"
+	}
 	if st.Staged == st.Unstaged {
 		// Changed again after staging, as "MM".
 		return statusVerbs[st.Staged] + ", partly staged"

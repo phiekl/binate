@@ -27,6 +27,43 @@ import (
 	"pxy.se/go/binate/internal/source"
 )
 
+// TestWorkTreeStatusUnmerged checks that a "DD" is unmerged where both
+// sides of a merge deleted the path, and not where git add -N added it
+// again after it was deleted from the index and from disk.
+func TestWorkTreeStatusUnmerged(t *testing.T) {
+	r := newTestRepo(t, git.SHA1)
+	r.write(map[string]string{"both": "both\n", "added": "added\n"})
+	r.commit()
+	r.git("checkout", "-q", "-b", "other")
+	r.git("mv", "both", "theirs")
+	r.commit()
+	r.git("checkout", "-q", "-")
+	r.git("mv", "both", "ours")
+	r.commit()
+	if err := r.command("merge", "-q", "other").Run(); err == nil {
+		t.Fatal("merge without a conflict")
+	}
+	r.git("rm", "-q", "--cached", "added")
+	r.git("add", "-N", "added")
+	if err := os.Remove(filepath.Join(r.dir, "added")); err != nil {
+		t.Fatal(err)
+	}
+	want := gitStatus(t, r)
+	tree := openWorkTree(t, r, git.GlobalConfig{})
+	for name, unmerged := range map[string]bool{"both": true, "added": false} {
+		if want[name] != "DD" {
+			t.Fatalf("git status of %s = %q, want DD", name, want[name])
+		}
+		st, err := tree.Status(context.Background(), name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.String() != "DD" || st.Unmerged() != unmerged {
+			t.Errorf("status of %s = %q, unmerged %v, want DD, unmerged %v", name, st, st.Unmerged(), unmerged)
+		}
+	}
+}
+
 // TestWorkTreeStatusFromEntry checks that a status is of the entry as
 // Entry read it, which isn't read again, and that an entry Entry didn't
 // read is.

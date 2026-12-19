@@ -311,6 +311,24 @@ func scanned(t *testing.T, left, right source.Root, compare scan.Attrs) map[stri
 	return marks
 }
 
+// gitStatus returns the status git gives each path, as two letters, with
+// a path both deleted and untracked as deleted.
+func gitStatus(t *testing.T, r *testRepo) map[string]string {
+	t.Helper()
+	out := r.git("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
+	want := map[string]string{}
+	for line := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
+		if line == "" {
+			continue
+		}
+		code, name := line[:2], line[3:]
+		if _, ok := want[name]; !ok || code != "??" {
+			want[name] = code
+		}
+	}
+	return want
+}
+
 // settle dates r's work tree files an hour back and refreshes the index's
 // stat data of them, as for files staged well before the index was last
 // written, which aren't read to tell they are unchanged.

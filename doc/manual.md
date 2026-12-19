@@ -433,7 +433,9 @@ staged, in red. A blank letter is no change.
 - **??**: untracked, in red. An untracked directory has it, as does everything
   below it.
 - **DD**, **AU**, **UD**, **UA**, **DU**, **AA**, **UU**: unmerged, in red, as
-  Git names a conflict. **UU** is a file both sides of a merge modified.
+  Git names a conflict. **UU** is a file both sides of a merge modified. Git
+  also reports **DD** if `git add -N` re-adds a path after it was removed from
+  the index and disk. **binate** labels that case **deleted**.
 
 An entry with no status, a tracked directory or an unchanged file, shows nothing
 there. Where a side has no entry, its empty cell says the status in words,
@@ -1382,11 +1384,12 @@ per row:
 A work tree compared with a git revision shows the path, type, size, mode and
 mtime, leaving out the owner, links, inode and other times, which Git neither
 records nor compares. After the path, a **git** row says the entry's status in
-words, as **modified, not staged** or
-**added, staged, then modified, not staged**, and **modified, partly staged**
-for **MM** (see [Status](#status)). A Git revision shows the path, type, size
-and mode. If the revision names a commit, **binate** looks up the commit that
-last changed the entry in the background and displays its details.
+words, as **modified, not staged** or **added, staged, then modified, not
+staged**, **modified, partly staged** for **MM**, and **deleted** for **DD** on
+a path without a merge conflict (see [Status](#status)). A Git revision shows
+the path, type, size and mode. If the revision names a commit, **binate** looks
+up the commit that last changed the entry in the background and displays its
+details.
 
 - **commit**: its object name.
 - **author**: who made the change, by name and email, as **git show** shows it.
