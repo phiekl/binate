@@ -826,11 +826,12 @@ func statSide(root source.Root, rel string, follow bool) Side {
 }
 
 // readSide is statSide, also returning the entry as read, with no Mode if
-// none was.
+// none was. An entry below what isn't a directory, as a file or a symlink
+// in place of one, is missing, as one that isn't there.
 func readSide(root source.Root, rel string, follow bool) (Side, source.Entry) {
 	e, err := root.Entry(rel, follow)
 	if e.Mode == 0 {
-		if errors.Is(err, unix.ENOENT) {
+		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) && belowNonDir(root, rel) {
 			return Side{Kind: Missing}, e
 		}
 		return Side{Kind: Unknown, Err: files.UnwrapPath(err)}, e
@@ -856,6 +857,18 @@ func readSide(root source.Root, rel string, follow bool) (Side, source.Entry) {
 		sd.Target = e.Target
 	}
 	return sd, e
+}
+
+// belowNonDir reports whether what is in place of rel's directory isn't
+// one, where ENOTDIR reading rel means rel isn't there. ENOTDIR from
+// reading something else, as a submodule's git directory, is an error.
+func belowNonDir(root source.Root, rel string) bool {
+	dir := path.Dir(rel)
+	if dir == "." {
+		return false
+	}
+	parent, _ := readSide(root, dir, false)
+	return parent.Kind != Dir && parent.Kind != Unknown
 }
 
 // kindOf returns the type of an entry of mode, as st_mode.

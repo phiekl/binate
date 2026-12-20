@@ -488,6 +488,19 @@ func TestRecheck(t *testing.T) {
 	if s.Root.Find("gone") != nil {
 		t.Errorf("an entry missing on both sides was kept")
 	}
+
+	// When a file takes the place of its directory, an entry below it is
+	// missing, not unknown.
+	if err := os.RemoveAll(filepath.Join(left, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "dir"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.Recheck("dir/other")
+	if f := s.Root.Find("dir/other"); f.L.Kind != Missing || f.L.Err != nil || f.State != RightOnly {
+		t.Errorf("below a file: %v (%v), %c", f.L.Kind, f.L.Err, f.State.Mark())
+	}
 }
 
 func TestCancel(t *testing.T) {
@@ -883,12 +896,13 @@ func TestStatuses(t *testing.T) {
 	if got := s.Root.Find("kept/f").Status.String(); got != " M" {
 		t.Errorf("status after Recheck = %q", got)
 	}
-	// One that can no longer be read has none.
+	// One that can no longer be read has none, as below a symlink to
+	// itself, which gives ELOOP.
 	kept := filepath.Join(string(right.Disk), "kept")
 	if err := os.RemoveAll(kept); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(kept, []byte("x"), 0o644); err != nil {
+	if err := os.Symlink("kept", kept); err != nil {
 		t.Fatal(err)
 	}
 	s.Recheck("kept/f")

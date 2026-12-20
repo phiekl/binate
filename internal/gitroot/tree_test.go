@@ -233,7 +233,8 @@ func TestSymlinkOnPath(t *testing.T) {
 // TestScanSymlinkOnPath checks that a directory on disk in place of a
 // symlink of HEAD and the index has nothing below it there, not even what
 // is below the symlink's target. The scan finds the directory's file on
-// the disk's side alone.
+// the disk's side alone, and read again, the file is missing on the other
+// side, as below a file on disk.
 func TestScanSymlinkOnPath(t *testing.T) {
 	r := newTestRepo(t, git.SHA1)
 	r.write(map[string]string{"x": "->y", "y/file": "f\n"})
@@ -256,6 +257,52 @@ func TestScanSymlinkOnPath(t *testing.T) {
 					t.Errorf("%s is %c, want %c", p, n.Mark(), m)
 				}
 			}
+			s.Recheck("x/file")
+			s.Lock()
+			defer s.Unlock()
+			if n := s.Root.Find("x/file"); n == nil {
+				t.Error("read again: no x/file")
+			} else if n.L.Kind != scan.Missing || n.L.Err != nil || n.R.Kind != scan.File || n.Mark() != '+' {
+				t.Errorf("read again: x/file is %v (%v) and %v, %c, want missing and a file", n.L.Kind, n.L.Err, n.R.Kind, n.Mark())
+			}
+		})
+	}
+}
+
+// TestScanSubmoduleUnreadable checks that a submodule whose git directory
+// is named below a file is an error on the disk's side, not missing, as
+// ENOTDIR from reading its metadata isn't from the submodule's own path.
+// It is checked at the top and in a directory, as only in a directory
+// does the scan read the parent to tell whether the ENOTDIR came from the
+// submodule's own path.
+func TestScanSubmoduleUnreadable(t *testing.T) {
+	for _, sub := range []string{"sub", "a/sub"} {
+		t.Run(sub, func(t *testing.T) {
+			r := newTestRepo(t, git.SHA1)
+			r.write(map[string]string{"f": "f\n"})
+			one := r.commit()
+			r.git("update-index", "--add", "--cacheinfo", "160000,"+one.String()+","+sub)
+			r.git("commit", "-q", "-m", "submodule")
+			up := strings.Repeat("../", strings.Count(sub, "/")+1)
+			r.write(map[string]string{"meta": "a file\n", sub + "/.git": "gitdir: " + up + "meta/x\n"})
+			work := openWorkTree(t, r, git.GlobalConfig{})
+			if e, err := work.Entry(sub, false); !errors.Is(err, unix.ENOTDIR) {
+				t.Fatalf("Entry = %+v, %v, want ENOTDIR", e, err)
+			}
+			s := scanWait(t, headTree(t, r), work, scan.Options{Compare: scan.Left | scan.Right | scan.Type | scan.Target})
+			check := func(when string) {
+				t.Helper()
+				s.Lock()
+				defer s.Unlock()
+				if n := s.Root.Find(sub); n == nil {
+					t.Errorf("%s: no %s", when, sub)
+				} else if n.R.Kind != scan.Unknown || !errors.Is(n.R.Err, unix.ENOTDIR) {
+					t.Errorf("%s: %s is %v (%v) on disk, want unknown with ENOTDIR", when, sub, n.R.Kind, n.R.Err)
+				}
+			}
+			check("scanned")
+			s.Recheck(sub)
+			check("read again")
 		})
 	}
 }

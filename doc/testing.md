@@ -367,8 +367,9 @@ waits for it.
   each attribute compared or not, on files, symlinks and directories, the marks
   for each kind of difference, directories marked by their own attributes alone,
   including after a re-check, cancelling, the path last read, re-checking an
-  entry after it is edited, replaced by rename or deleted on one or both
-  sides, and statuses read
+  entry after it is edited, replaced by rename, deleted on one or both
+  sides or left below a file that replaced its directory, as missing there,
+  and statuses read
   for every entry of the side having them, left or right, with or without its
   entry, and again on a re-check, and entries recorded on neither side added,
   unmarked, except those excluded, and listed below a file that has some
@@ -403,11 +404,12 @@ waits for it.
   **git show --stat --summary**.
 
   A symlink remains a symlink even if its blob is missing. Paths through
-  symlinks are refused in Git trees, the index and the work tree. Opening a
-  directory as its own comparison preserves the displayed paths, repository
-  paths, history, statuses and content IDs. Reloading and comparing that
-  directory give the same results as in the full comparison. Opening a file as a
-  directory fails.
+  symlinks are refused in Git trees, the index and the work tree, including when
+  a recheck reads an entry below a directory on disk that took the place of a
+  recorded symlink. Opening a directory as its own comparison preserves the
+  displayed paths, repository paths, history, statuses and content IDs.
+  Reloading and comparing that directory give the same results as in the full
+  comparison. Opening a file as a directory fails.
 - **git work tree:** Tests check status using the entry captured during the
   scan. A missing entry is treated as absent from disk, and the root has no
   status. **DD** is unmerged if both sides of a merge deleted the path.
@@ -419,7 +421,9 @@ waits for it.
   comparison and panels use the blob size if it is available.
 
   A checked-out submodule is represented by its commit, and listing it fails as
-  for a file. A regular file opens as an `*os.File` with its on-disk stat
+  for a file. If its Git directory path points below a regular file, binate
+  reports an error for the submodule at both the repository root and in a
+  subdirectory. A regular file opens as an `*os.File` with its on-disk stat
   information. A directory, symlink or FIFO in its place is refused without
   blocking. A listing that fails partway keeps the entries already read and its
   error, even if the directory is removed right after. An unreadable index
