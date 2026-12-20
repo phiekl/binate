@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -831,10 +832,24 @@ type statusRoot struct {
 	// recordedErr the error reading them, if any.
 	recorded    map[string][]source.Recorded
 	recordedErr map[string]error
+	// hidden are the entries on disk the root doesn't show, as ignored
+	// files, which its listing leaves out, and listedErr is the error
+	// telling whether an entry is shown, if any.
+	hidden    map[string]bool
+	listedErr map[string]error
 }
 
 func (r statusRoot) Recorded(rel string) ([]source.Recorded, error) {
 	return r.recorded[rel], r.recordedErr[rel]
+}
+
+func (r statusRoot) ReadDir(rel string) ([]string, error) {
+	names, err := r.Disk.ReadDir(rel)
+	return slices.DeleteFunc(names, func(name string) bool { return r.hidden[childPath(rel, name)] }), err
+}
+
+func (r statusRoot) Listed(rel string) (bool, error) {
+	return !r.hidden[rel], r.listedErr[rel]
 }
 
 func (r statusRoot) Status(_ context.Context, rel string, e *source.Entry) (source.Status, error) {
@@ -1015,6 +1030,7 @@ func TestUnlistedRecorded(t *testing.T) {
 						{Name: "staged", Mode: unix.S_IFREG},
 					},
 				},
+				hidden: map[string]bool{"d/untracked": true, "d/staged": true},
 			}
 			d := filepath.Join(disk, "d")
 			if err := os.Chmod(d, 0o111); err != nil {
@@ -1049,7 +1065,45 @@ func TestUnlistedRecorded(t *testing.T) {
 			if n := s.Root.Find("d/untracked"); n != nil {
 				t.Errorf("d/untracked, not listed, is shown")
 			}
+			// Read again, as after an edit, d/staged stays missing,
+			// though it is on disk.
+			s.Recheck("d/staged")
+			if n := s.Root.Find("d/staged"); n == nil || side(n).Kind != Missing || n.Status.String() != "D " {
+				t.Errorf("d/staged read again = %+v, want missing with status \"D \"", n)
+			}
 		})
+	}
+}
+
+// TestRecheckHidden checks that an entry on disk that the side with
+// statuses doesn't show, as an ignored file, stays missing there when
+// read again, as the scan left it, and that one that is shown is read
+// again as it is. An error telling whether it is shown leaves the side
+// unknown with the error.
+func TestRecheckHidden(t *testing.T) {
+	files := map[string]string{"ignored": "x", "shown": "x", "unsure": "x"}
+	errListed := errors.New("index unreadable")
+	st := statusRoot{
+		Disk:      source.Disk(tree(t, files)),
+		listed:    new(sync.Map),
+		hidden:    map[string]bool{"ignored": true},
+		listedErr: map[string]error{"unsure": errListed},
+	}
+	s := Start(source.Disk(tree(t, files)), st, Options{}, nil)
+	s.Wait()
+	if n := s.Root.Find("ignored"); n == nil || n.R.Kind != Missing {
+		t.Fatalf("ignored = %+v, want missing", n)
+	}
+	for _, p := range []string{"ignored", "shown", "unsure"} {
+		s.Recheck(p)
+	}
+	for p, want := range map[string]Kind{"ignored": Missing, "shown": File, "unsure": Unknown} {
+		if n := s.Root.Find(p); n == nil || n.R.Kind != want {
+			t.Errorf("%s read again = %+v, want %v", p, n, want)
+		}
+	}
+	if n := s.Root.Find("unsure"); n != nil && !errors.Is(n.R.Err, errListed) {
+		t.Errorf("unsure: error %v, want %v", n.R.Err, errListed)
 	}
 }
 

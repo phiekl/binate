@@ -766,6 +766,25 @@ func (s *Scan) lookUp(e *entry, p string, tracked bool) {
 	}
 }
 
+// shown returns sd, the entry at p as read again by its name on the side
+// with statuses, as that side's listing would show it. An entry the side
+// doesn't show, as an ignored file, or one the index doesn't track in a
+// directory that can't be listed, is missing, as the scan left it. An
+// error telling leaves the side unknown.
+func (s *Scan) shown(p string, sd Side, raw source.Entry) (Side, source.Entry) {
+	if sd.Kind == Missing || sd.Kind == Unknown {
+		return sd, raw
+	}
+	listed, err := s.statuses.Listed(p)
+	switch {
+	case err != nil:
+		return Side{Kind: Unknown, Err: files.UnwrapPath(err)}, source.Entry{}
+	case !listed:
+		return Side{Kind: Missing}, source.Entry{}
+	}
+	return sd, raw
+}
+
 // readStatus reads the status of the node n at p from the entry listed
 // on the side with statuses, or none if that side is missing. A side that
 // could not be read has no status, not even one read before, and an error
@@ -1315,6 +1334,11 @@ func (s *Scan) Recheck(p string) {
 	for {
 		l, lRaw := readSide(s.left, p, false)
 		r, rRaw := readSide(s.right, p, false)
+		if s.statuses != nil && s.statusRight {
+			r, rRaw = s.shown(p, r, rRaw)
+		} else if s.statuses != nil {
+			l, lRaw = s.shown(p, l, lRaw)
+		}
 		probe := &Node{Name: n.Name, Parent: n.Parent, L: l, R: r}
 		classify(probe, opts)
 		content, lErr, rErr := Pending, error(nil), error(nil)

@@ -436,6 +436,11 @@ type Statuses interface {
 	// not list but may have a status, as a file deleted. Where some of
 	// them can't be read, it returns the others with the error.
 	Recorded(rel string) ([]Recorded, error)
+	// Listed reports whether the root shows the entry at rel, as listing
+	// its directory now would. Entry may find an entry by its name that
+	// the root doesn't show, as an ignored file. An entry Entry finds none
+	// for may be reported shown, as a file deleted.
+	Listed(rel string) (bool, error)
 }
 
 // Recorded is an entry as Statuses records it: its name and the type

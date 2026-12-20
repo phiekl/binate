@@ -224,7 +224,41 @@ func TestWorkTreeUnlistedDirectory(t *testing.T) {
 					t.Errorf("status of %s = %q, git status gives %q", p, got, want[p])
 				}
 			}
+			if tc.perm == 0 {
+				return
+			}
+			// Read again, as after an edit, t/staged stays missing,
+			// though it can be read by its name.
+			s.Recheck("t/staged")
+			if n := s.Root.Find("t/staged"); n == nil || n.R.Kind != scan.Missing || n.Status.String() != want["t/staged"] {
+				t.Errorf("t/staged read again = %+v, want missing with status %q", n, want["t/staged"])
+			}
 		})
+	}
+}
+
+// TestWorkTreeRecheckIgnored checks that a file whose deletion is staged
+// and that is ignored on disk stays missing when read again, as after an
+// edit, as git status leaves it out and the listing does. One shown is
+// read again as it is.
+func TestWorkTreeRecheckIgnored(t *testing.T) {
+	r := newTestRepo(t, git.SHA1)
+	r.write(map[string]string{"staged": "s\n", "kept": "k\n"})
+	r.commit()
+	r.git("rm", "-q", "--cached", "staged")
+	r.write(map[string]string{".gitignore": "staged\n", "kept": "changed\n"})
+	want := gitStatus(t, r)
+	if want["staged"] != "D " || want["kept"] != " M" {
+		t.Fatalf("git status gives %q", want)
+	}
+	s := scanWait(t, headTree(t, r), openWorkTree(t, r, git.GlobalConfig{}), scan.Options{})
+	for _, p := range []string{"staged", "kept"} {
+		s.Recheck(p)
+	}
+	for p, kind := range map[string]scan.Kind{"staged": scan.Missing, "kept": scan.File} {
+		if n := s.Root.Find(p); n == nil || n.R.Kind != kind || n.Status.String() != want[p] {
+			t.Errorf("%s read again = %+v, want %v with status %q", p, n, kind, want[p])
+		}
 	}
 }
 

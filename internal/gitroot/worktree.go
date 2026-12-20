@@ -217,6 +217,18 @@ func (r *WorkTree) Recorded(rel string) ([]source.Recorded, error) {
 	return out, nil
 }
 
+// Listed reports whether git status shows the entry at rel, as the
+// listing of its directory would have it now. An ignored file isn't
+// shown, nor, in a directory that can be searched but not listed, an
+// entry the index doesn't track, though Entry finds either by its name.
+func (r *WorkTree) Listed(rel string) (bool, error) {
+	listed, err := r.w.Listed(fsName(rel))
+	if err != nil {
+		return false, pathError("listed", r.Path(rel), err)
+	}
+	return listed, nil
+}
+
 // Reload returns the work tree to be read again, with the index, the
 // repository's configuration and its ignore rules as they are by then.
 // The user's and the system's configuration are kept as first read.
