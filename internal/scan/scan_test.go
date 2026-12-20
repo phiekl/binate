@@ -987,6 +987,72 @@ func TestRecordedBelowFile(t *testing.T) {
 	}
 }
 
+// TestUnlistedRecorded checks that the tracked entries recorded in a
+// directory of the side with statuses that can be searched but not listed
+// are looked up alone, with their statuses, on either side. One missing is
+// gone, as is one recorded but not tracked, even though it is on disk, and
+// the directory keeps the error listing it.
+func TestUnlistedRecorded(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	for _, tc := range []struct {
+		name  string
+		right bool
+	}{{"left", false}, {"right", true}} {
+		right := tc.right
+		t.Run(tc.name, func(t *testing.T) {
+			plain := tree(t, map[string]string{"d/a": "x", "d/gone": "x", "d/other": "x", "d/staged": "s"})
+			disk := tree(t, map[string]string{"d/a": "y", "d/untracked": "u", "d/staged": "s"})
+			st := statusRoot{
+				Disk:     source.Disk(disk),
+				statuses: map[string]string{"d/a": " M", "d/gone": " D", "d/staged": "D "},
+				listed:   new(sync.Map),
+				recorded: map[string][]source.Recorded{
+					"": {{Name: "d", Mode: unix.S_IFDIR, Below: true, Tracked: true}},
+					"d": {
+						{Name: "a", Mode: unix.S_IFREG, Tracked: true}, {Name: "gone", Mode: unix.S_IFREG, Tracked: true},
+						{Name: "staged", Mode: unix.S_IFREG},
+					},
+				},
+			}
+			d := filepath.Join(disk, "d")
+			if err := os.Chmod(d, 0o111); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(d, 0o755) })
+			var s *Scan
+			if right {
+				s = Start(source.Disk(plain), st, Options{}, nil)
+			} else {
+				s = Start(st, source.Disk(plain), Options{}, nil)
+			}
+			s.Wait()
+			side := func(n *Node) Side {
+				if right {
+					return n.R
+				}
+				return n.L
+			}
+			if n := s.Root.Find("d"); !errors.Is(side(n).Err, unix.EACCES) {
+				t.Errorf("d: error %v, want EACCES", side(n).Err)
+			}
+			for p, want := range map[string]struct {
+				kind   Kind
+				status string
+			}{"d/a": {File, " M"}, "d/gone": {Missing, " D"}, "d/other": {Unknown, ""}, "d/staged": {Missing, "D "}} {
+				n := s.Root.Find(p)
+				if n == nil || side(n).Kind != want.kind || n.Status.String() != want.status {
+					t.Errorf("%s = %+v, want %v with status %q", p, n, want.kind, want.status)
+				}
+			}
+			if n := s.Root.Find("d/untracked"); n != nil {
+				t.Errorf("d/untracked, not listed, is shown")
+			}
+		})
+	}
+}
+
 // TestRecordedError checks that an error reading what a directory of the
 // side with statuses records leaves the directory unverified with the
 // error, once, and that the entries read are shown with their statuses.
@@ -999,8 +1065,8 @@ func TestRecordedError(t *testing.T) {
 		statuses: map[string]string{"d/gone": " D"},
 		listed:   new(sync.Map),
 		recorded: map[string][]source.Recorded{
-			"":  {{Name: "d", Mode: unix.S_IFDIR, Below: true}},
-			"d": {{Name: "a", Mode: unix.S_IFREG}, {Name: "gone", Mode: unix.S_IFREG}},
+			"":  {{Name: "d", Mode: unix.S_IFDIR, Below: true, Tracked: true}},
+			"d": {{Name: "a", Mode: unix.S_IFREG, Tracked: true}, {Name: "gone", Mode: unix.S_IFREG, Tracked: true}},
 		},
 		recordedErr: map[string]error{"d": &fs.PathError{Op: "recorded", Path: "d", Err: errTree}},
 	}

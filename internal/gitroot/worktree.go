@@ -209,7 +209,7 @@ func (r *WorkTree) Recorded(rel string) ([]source.Recorded, error) {
 	in, err := r.w.Recorded(fsName(rel))
 	out := make([]source.Recorded, len(in))
 	for i, e := range in {
-		out[i] = source.Recorded{Name: e.Name, Mode: unixMode(e.Mode), Below: e.Below}
+		out[i] = source.Recorded{Name: e.Name, Mode: unixMode(e.Mode), Below: e.Below, Tracked: e.Tracked}
 	}
 	if err != nil {
 		return out, pathError("recorded", r.Path(rel), err)

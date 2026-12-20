@@ -347,6 +347,15 @@ lists it, unless **core.ignoreCase** is set. Untracked FIFOs, sockets and
 devices, and a directory holding nothing else, are left out, as Git leaves them
 out.
 
+If **binate** can search a directory but can't list it, as with mode **0111**,
+it looks up the entries the index tracks there by name, as Git does. It shows
+their Git status, including deletions. An entry only **HEAD** records, as a
+file whose deletion is staged, is missing from the work tree even if it is on
+disk, as Git takes it. The directory still shows the listing error and is
+marked **?** because **binate** can't discover untracked entries there. Entries
+found only on the other side are unverified. If **binate** also lacks search
+permission, every entry below the directory is unverified and has no status.
+
 If a tree of **HEAD** can't be read, as where its object is missing, the
 directory it records shows the error and is marked **?**, unless its own
 attributes differ. The entries the index records there are still shown with
@@ -1202,8 +1211,11 @@ A fixed number of workers, twice the number of CPUs, read and compare files.
 Each worker opens at most two files at a time. An entry that can't be read
 records the error and is marked unverified. The scan goes on. If a directory
 can't be listed on one side, the entries found on the other side are unverified,
-not one-sided: they may be there too. If a root can't be listed and there is
-nothing to show, its error is shown in its box.
+not one-sided: they may be there too. When possible, **binate** looks up work
+tree entries recorded in the index or **HEAD** by name (see
+[Work tree](#work-tree)).
+If a root can't be listed and there is nothing to show, its error is shown in
+its box.
 
 ### Marks
 

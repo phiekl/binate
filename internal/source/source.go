@@ -446,4 +446,8 @@ type Recorded struct {
 	Name  string
 	Mode  uint32
 	Below bool
+	// Tracked is set if the entry is tracked, as in the index, which a
+	// root finds by its name in a directory it can't list. One recorded
+	// only in a commit is taken as not there.
+	Tracked bool
 }

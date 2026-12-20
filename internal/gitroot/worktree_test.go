@@ -147,13 +147,84 @@ func TestWorkTreeRecorded(t *testing.T) {
 	}
 	slices.SortFunc(recorded, func(a, b source.Recorded) int { return strings.Compare(a.Name, b.Name) })
 	want := []source.Recorded{
-		{Name: "ad", Mode: unix.S_IFREG | 0o644},
+		{Name: "ad", Mode: unix.S_IFREG | 0o644, Tracked: true},
 		{Name: "dir", Mode: unix.S_IFDIR | 0o755, Below: true},
-		{Name: "keep", Mode: unix.S_IFREG | 0o644},
+		{Name: "keep", Mode: unix.S_IFREG | 0o644, Tracked: true},
 		{Name: "later", Mode: unix.S_IFREG | 0o644},
 	}
 	if !slices.Equal(recorded, want) {
 		t.Errorf("Recorded(\"\") = %+v, want %+v", recorded, want)
+	}
+}
+
+// TestWorkTreeUnlistedDirectory checks that the tracked entries of a
+// directory that can be searched but not read are scanned with the
+// statuses git status gives them, while the directory is still marked as
+// not listed, as its untracked files are unknown. A file only HEAD
+// records, whose deletion is staged, is missing there, as git takes it,
+// though it is on disk. In a directory that can't be searched either, they
+// stay unknown.
+func TestWorkTreeUnlistedDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	r := newTestRepo(t, git.SHA1)
+	r.write(map[string]string{"t/mod": "m\n", "t/same": "s\n", "t/del": "d\n", "t/sub/f": "f\n", "t/staged": "st\n"})
+	r.commit()
+	// The deletion of t/staged is staged, and it is ignored on disk.
+	r.git("rm", "-q", "--cached", "t/staged")
+	r.write(map[string]string{"t/mod": "changed\n", "t/new": "n\n", ".gitignore": "staged\n"})
+	if err := os.Remove(filepath.Join(r.dir, "t", "del")); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(r.dir, "t")
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	for _, tc := range []struct {
+		name string
+		perm os.FileMode
+		// kinds are the kinds the scan gives the work tree's entries.
+		kinds map[string]scan.Kind
+	}{
+		{"searchable", 0o111, map[string]scan.Kind{
+			"t/mod": scan.File, "t/same": scan.File, "t/del": scan.Missing, "t/sub": scan.Dir, "t/sub/f": scan.File,
+			"t/staged": scan.Missing,
+		}},
+		{"not searchable", 0, map[string]scan.Kind{
+			"t/mod": scan.Unknown, "t/same": scan.Unknown, "t/del": scan.Unknown, "t/sub": scan.Unknown, "t/sub/f": scan.Unknown,
+			"t/staged": scan.Unknown,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.Chmod(dir, tc.perm); err != nil {
+				t.Fatal(err)
+			}
+			want := gitStatus(t, r)
+			if tc.perm == 0 {
+				// Git can't tell the statuses, and none is shown.
+				want = map[string]string{}
+			}
+			s := scanWait(t, headTree(t, r), openWorkTree(t, r, git.GlobalConfig{}), scan.Options{})
+			if n := s.Root.Find("t"); !errors.Is(n.R.Err, unix.EACCES) {
+				t.Errorf("t: error %v, want EACCES", n.R.Err)
+			}
+			if n := s.Root.Find("t/new"); n != nil {
+				t.Errorf("t/new, untracked, is shown as %v", n.R.Kind)
+			}
+			for p, kind := range tc.kinds {
+				n := s.Root.Find(p)
+				if n == nil {
+					t.Errorf("%s isn't shown", p)
+					continue
+				}
+				var nl scan.NotListedError
+				if n.R.Kind != kind || (kind == scan.Unknown) != errors.As(n.R.Err, &nl) {
+					t.Errorf("%s: %v, error %v, want %v", p, n.R.Kind, n.R.Err, kind)
+				}
+				if got := n.Status.String(); got != want[p] {
+					t.Errorf("status of %s = %q, git status gives %q", p, got, want[p])
+				}
+			}
+		})
 	}
 }
 

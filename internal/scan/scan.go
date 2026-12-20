@@ -645,6 +645,10 @@ func (s *Scan) list(n *Node) {
 	gone, below := map[string]Kind{}, map[string]bool{}
 	var recordedErr error
 	if s.statuses != nil {
+		statusErr := lErr
+		if s.statusRight {
+			statusErr = rErr
+		}
 		var recorded []source.Recorded
 		recorded, recordedErr = s.statuses.Recorded(dir)
 		for _, r := range recorded {
@@ -652,10 +656,20 @@ func (s *Scan) list(n *Node) {
 				continue
 			}
 			below[r.Name] = r.Below
-			if _, ok := entries[r.Name]; !ok {
-				entries[r.Name] = &entry{}
-				gone[r.Name] = kindOf(r.Mode)
+			e, ok := entries[r.Name]
+			if !ok {
+				e = &entry{}
+				entries[r.Name] = e
 				s.scanned.Add(1)
+			}
+			// A directory that can be searched but not read fails to
+			// list, and its recorded entries are looked up alone, as git
+			// looks up its tracked files for their statuses.
+			if statusErr != nil {
+				s.lookUp(e, childPath(dir, r.Name), r.Tracked)
+			}
+			if !ok && e.side(s.statusRight).Kind == Missing {
+				gone[r.Name] = kindOf(r.Mode)
 			}
 		}
 	}
@@ -702,6 +716,54 @@ func (s *Scan) list(n *Node) {
 		}
 	}
 	s.notify(false)
+}
+
+// in reports whether the entry was read on the right (true) or the left
+// side.
+func (e *entry) in(right bool) bool {
+	if right {
+		return e.inR
+	}
+	return e.inL
+}
+
+// side returns the entry's right (true) or left side, which is missing
+// where it wasn't read.
+func (e *entry) side(right bool) Side {
+	if right {
+		return e.r
+	}
+	return e.l
+}
+
+// lookUp reads the entry at p on the side with statuses, where listing
+// its directory failed, unless the listing had it. git finds an entry
+// that is tracked there by its name, and takes any other as not there, as
+// an untracked file or one whose deletion from HEAD is staged. An entry
+// that isn't tracked, or that Hide hides, is then missing, as the listing
+// would leave it out. One that can't be read, as in a directory that
+// can't be searched either, is left unknown, as the listing's failure
+// leaves it.
+func (s *Scan) lookUp(e *entry, p string, tracked bool) {
+	if e.in(s.statusRight) {
+		return
+	}
+	root := s.root(s.statusRight)
+	sd, raw := readSide(root, p, false)
+	switch {
+	case sd.Kind == Unknown:
+		return
+	case !tracked || sd.Kind != Missing && s.opts.Hide != nil && s.opts.Hide(root, p, raw):
+		sd, raw = Side{Kind: Missing}, source.Entry{}
+	}
+	if s.statusRight {
+		e.r, e.inR = sd, true
+	} else {
+		e.l, e.inL = sd, true
+	}
+	if raw.Mode != 0 {
+		e.listed = &raw
+	}
 }
 
 // readStatus reads the status of the node n at p from the entry listed

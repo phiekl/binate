@@ -373,9 +373,11 @@ waits for it.
   for every entry of the side having them, left or right, with or without its
   entry, and again on a re-check, and entries recorded on neither side added,
   unmarked, except those excluded, and listed below a file that has some
-  recorded below it. An error reading what a directory records leaves the
-  directory with the error, once, and the entries read are shown with their
-  statuses.
+  recorded below it. Entries recorded in a directory of the side with statuses
+  that can be searched but not listed are looked up alone, on either side, and
+  one missing is gone, as is one recorded but not tracked, though it is on
+  disk. An error reading what a directory records leaves the directory with
+  the error, once, and the entries read are shown with their statuses.
 
   Timestamp tests cover exact comparison, archive precision of 100 nanoseconds,
   one microsecond, one second and two seconds, rounding in both directions and
@@ -426,14 +428,18 @@ waits for it.
   subdirectory. A regular file opens as an `*os.File` with its on-disk stat
   information. A directory, symlink or FIFO in its place is refused without
   blocking. A listing that fails partway keeps the entries already read and its
-  error, even if the directory is removed right after. An unreadable index
-  produces no recorded entries and reports errors for them, for listing and for
-  status. A directory recorded only in **HEAD** reports an error if its tree
-  object is missing. If the top tree of **HEAD** is missing, a tracked file
-  deleted from disk is still shown, and the top reports the error. A reloaded
-  work tree has the statuses git gives after files are changed, staged and
-  ignored. Terminal tests open a diff for a file whose staged and on-disk
-  contents differ.
+  error, even if the directory is removed right after. If a directory can be
+  searched but can't be listed, the scan shows tracked entries with their Git
+  statuses and keeps the listing error. Untracked entries are omitted, and a
+  file whose deletion is staged is missing there, though it is on disk and
+  ignored. If the directory can't be searched either, its entries remain
+  unknown. An unreadable index produces no recorded entries and reports errors
+  for them, for listing and for status. A directory recorded only in **HEAD**
+  reports an error if its tree object is missing. If the top tree of **HEAD** is
+  missing, a tracked file deleted from disk is still shown, and the top reports
+  the error. A reloaded work tree has the statuses git gives after files are
+  changed, staged and ignored. Terminal tests open a diff for a file whose
+  staged and on-disk contents differ.
 - **formats/archive:** Shared tests cover storing file contents sequentially
   in the temporary file and preserving populated directories, or all
   directories when `KeepDirectories` is enabled. `Puts` determines
