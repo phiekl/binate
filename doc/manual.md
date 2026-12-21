@@ -352,11 +352,14 @@ If **binate** can search a directory but can't list it, as with mode **0111**,
 it looks up the entries the index tracks there by name, as Git does. It shows
 their Git status, including deletions. An entry only **HEAD** records, as a file
 whose deletion is staged, is missing from the work tree even if it is on disk,
-as Git takes it, also when it is read again after an edit. The directory still
-shows the listing error and is marked **?** because **binate** can't discover
-untracked entries there. Entries found only on the other side are unverified. If
-**binate** also lacks search permission, every entry below the directory is
-unverified and has no status.
+as Git takes it, also when it is read again after an edit. One in an untracked
+directory there is missing too, as Git doesn't find the directory. The
+directory still shows the listing error and is marked **?** because **binate**
+can't discover untracked entries there. Entries found only on the other side
+are unverified, also below an untracked directory there and when read again
+after an edit, unless they are gone from disk by then. If **binate** also lacks
+search permission, every entry below the directory is unverified and has no
+status.
 
 If a tree of **HEAD** can't be read, as where its object is missing, the
 directory it records shows the error and is marked **?**, unless its own

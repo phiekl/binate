@@ -7,6 +7,7 @@ package gitroot
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -234,6 +235,201 @@ func TestWorkTreeUnlistedDirectory(t *testing.T) {
 				t.Errorf("t/staged read again = %+v, want missing with status %q", n, want["t/staged"])
 			}
 		})
+	}
+}
+
+// TestWorkTreeUnlistedRecheck checks that entries in a directory that
+// can be searched but not read are as the scan gave them when read again,
+// as after an edit, with the work tree on either side. A file whose
+// deletion is staged in an untracked directory there is missing, as git
+// doesn't find the directory. A file the index and HEAD don't record is
+// unknown, as the listing's failure leaves it, also in an untracked
+// directory there, though both can be read by their names.
+func TestWorkTreeUnlistedRecheck(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	r := newTestRepo(t, git.SHA1)
+	r.write(map[string]string{"t/keep": "k\n", "t/u/staged": "s\n", "t/new": "n\n", "t/v/new": "n\n"})
+	old := r.commit()
+	r.git("rm", "-q", "--cached", "t/new", "t/v/new")
+	r.git("commit", "-q", "-m", "untrack")
+	r.git("rm", "-q", "--cached", "t/u/staged")
+	dir := filepath.Join(r.dir, "t")
+	if err := os.Chmod(dir, 0o111); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	want := gitStatus(t, r)
+	if want["t/u/staged"] != "D " || want["t/new"] != "" || want["t/v/new"] != "" {
+		t.Fatalf("git status gives %q", want)
+	}
+	kinds := map[string]scan.Kind{"t/keep": scan.File, "t/u/staged": scan.Missing, "t/new": scan.Unknown, "t/v/new": scan.Unknown}
+	for _, workRight := range []bool{true, false} {
+		t.Run(fmt.Sprintf("work tree right %v", workRight), func(t *testing.T) {
+			left, right := source.Root(commitTree(t, r.open(), old, "old")), source.Root(openWorkTree(t, r, git.GlobalConfig{}))
+			if !workRight {
+				left, right = right, left
+			}
+			s := scanWait(t, left, right, scan.Options{})
+			check := func(when string) {
+				t.Helper()
+				s.Lock()
+				defer s.Unlock()
+				for p, kind := range kinds {
+					n := s.Root.Find(p)
+					if n == nil {
+						t.Errorf("%s: %s isn't shown", when, p)
+						continue
+					}
+					var nl scan.NotListedError
+					if sd := n.Side(workRight); sd.Kind != kind || (kind == scan.Unknown) != errors.As(sd.Err, &nl) {
+						t.Errorf("%s: %s is %v, error %v, want %v", when, p, sd.Kind, sd.Err, kind)
+					}
+					if got := n.Status.String(); got != want[p] {
+						t.Errorf("%s: status of %s = %q, git status gives %q", when, p, got, want[p])
+					}
+				}
+			}
+			check("scanned")
+			for p := range kinds {
+				s.Recheck(p)
+			}
+			check("read again")
+		})
+	}
+}
+
+// TestWorkTreeRecheckParentGone checks that an untracked file is missing
+// when read again, as after an edit, once its directory is removed or
+// replaced by a file or a symlink, as a new scan shows it, with the work
+// tree on either side.
+func TestWorkTreeRecheckParentGone(t *testing.T) {
+	for _, change := range []string{"removed", "file", "symlink"} {
+		for _, workRight := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, work tree right %v", change, workRight), func(t *testing.T) {
+				r := newTestRepo(t, git.SHA1)
+				r.write(map[string]string{"keep": "k\n", "d/new": "n\n"})
+				old := r.commit()
+				r.git("rm", "-q", "--cached", "d/new")
+				r.git("commit", "-q", "-m", "untrack")
+				start := func() *scan.Scan {
+					left, right := source.Root(commitTree(t, r.open(), old, "old")), source.Root(openWorkTree(t, r, git.GlobalConfig{}))
+					if !workRight {
+						left, right = right, left
+					}
+					return scanWait(t, left, right, scan.Options{})
+				}
+				kind := func(s *scan.Scan) scan.Kind {
+					s.Lock()
+					defer s.Unlock()
+					n := s.Root.Find("d/new")
+					if n == nil {
+						t.Fatal("d/new isn't shown")
+					}
+					return n.Side(workRight).Kind
+				}
+				s := start()
+				if k := kind(s); k != scan.File {
+					t.Fatalf("d/new scanned as %v, want a file", k)
+				}
+				if err := os.RemoveAll(filepath.Join(r.dir, "d")); err != nil {
+					t.Fatal(err)
+				}
+				switch change {
+				case "file":
+					r.write(map[string]string{"d": "d\n"})
+				case "symlink":
+					r.write(map[string]string{"d": "->keep"})
+				}
+				s.Recheck("d/new")
+				if k := kind(s); k != scan.Missing {
+					t.Errorf("d/new read again is %v, want missing", k)
+				}
+				if k := kind(start()); k != scan.Missing {
+					t.Errorf("d/new scanned again is %v, want missing", k)
+				}
+			})
+		}
+	}
+}
+
+// TestWorkTreeUnlistedRecheckGone checks that an untracked file in a
+// directory that can be searched but not read, unknown when scanned, is
+// missing when read again once it is gone, as a new scan finds it, where
+// the directory can be read by then or one it is below is removed or
+// replaced by a file, with the work tree on either side.
+func TestWorkTreeUnlistedRecheckGone(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	for _, change := range []string{"readable", "removed", "file"} {
+		for _, workRight := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, work tree right %v", change, workRight), func(t *testing.T) {
+				r := newTestRepo(t, git.SHA1)
+				r.write(map[string]string{"t/keep": "k\n", "t/new": "n\n", "t/v/new": "n\n"})
+				old := r.commit()
+				r.git("rm", "-q", "--cached", "t/new", "t/v/new")
+				r.git("commit", "-q", "-m", "untrack")
+				dir := filepath.Join(r.dir, "t")
+				if err := os.Chmod(dir, 0o111); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+				start := func() *scan.Scan {
+					left, right := source.Root(commitTree(t, r.open(), old, "old")), source.Root(openWorkTree(t, r, git.GlobalConfig{}))
+					if !workRight {
+						left, right = right, left
+					}
+					return scanWait(t, left, right, scan.Options{})
+				}
+				kinds := func(s *scan.Scan) map[string]scan.Kind {
+					s.Lock()
+					defer s.Unlock()
+					got := map[string]scan.Kind{}
+					for _, p := range []string{"t/new", "t/v/new"} {
+						if n := s.Root.Find(p); n != nil {
+							got[p] = n.Side(workRight).Kind
+						}
+					}
+					return got
+				}
+				s := start()
+				if got := kinds(s); got["t/new"] != scan.Unknown || got["t/v/new"] != scan.Unknown {
+					t.Fatalf("scanned as %v, want unknown", got)
+				}
+				if err := os.Chmod(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				switch change {
+				case "readable":
+					for _, p := range []string{"t/new", "t/v/new"} {
+						if err := os.Remove(filepath.Join(r.dir, p)); err != nil {
+							t.Fatal(err)
+						}
+					}
+				case "removed":
+					if err := os.RemoveAll(dir); err != nil {
+						t.Fatal(err)
+					}
+				case "file":
+					if err := os.RemoveAll(dir); err != nil {
+						t.Fatal(err)
+					}
+					r.write(map[string]string{"t": "t\n"})
+				}
+				for _, p := range []string{"t/new", "t/v/new"} {
+					s.Recheck(p)
+				}
+				want := map[string]scan.Kind{"t/new": scan.Missing, "t/v/new": scan.Missing}
+				if got := kinds(s); !maps.Equal(got, want) {
+					t.Errorf("read again as %v, want missing", got)
+				}
+				if got := kinds(start()); !maps.Equal(got, want) {
+					t.Errorf("scanned again as %v, want missing", got)
+				}
+			})
+		}
 	}
 }
 

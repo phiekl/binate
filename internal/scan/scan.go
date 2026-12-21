@@ -766,12 +766,14 @@ func (s *Scan) lookUp(e *entry, p string, tracked bool) {
 	}
 }
 
-// shown returns sd, the entry at p as read again by its name on the side
-// with statuses, as that side's listing would show it. An entry the side
-// doesn't show, as an ignored file, or one the index doesn't track in a
-// directory that can't be listed, is missing, as the scan left it. An
-// error telling leaves the side unknown.
-func (s *Scan) shown(p string, sd Side, raw source.Entry) (Side, source.Entry) {
+// shown returns sd, the entry n at p as read again by its name on the
+// side with statuses, as that side's listing would show it. An entry the
+// side doesn't show, as an ignored file, or one the index doesn't track in
+// a directory that can't be listed, is as the scan left it. One that isn't
+// there is missing, as reading it by its name tells, though a scan leaves
+// it unknown in a directory that can't be listed. An error telling leaves
+// the side unknown.
+func (s *Scan) shown(n *Node, p string, sd Side, raw source.Entry) (Side, source.Entry) {
 	if sd.Kind == Missing || sd.Kind == Unknown {
 		return sd, raw
 	}
@@ -779,10 +781,43 @@ func (s *Scan) shown(p string, sd Side, raw source.Entry) (Side, source.Entry) {
 	switch {
 	case err != nil:
 		return Side{Kind: Unknown, Err: files.UnwrapPath(err)}, source.Entry{}
-	case !listed:
-		return Side{Kind: Missing}, source.Entry{}
+	case listed:
+		return sd, raw
 	}
-	return sd, raw
+	return s.unshown(n.Parent, p), source.Entry{}
+}
+
+// unshown returns the side with statuses of an entry at p in the directory
+// parent that the side doesn't show, as the scan gives it. That is
+// missing, unless parent couldn't be listed, or is below one that
+// couldn't. The entry is then unknown, as the listing's failure leaves it,
+// unless parent itself couldn't be listed and records it, as lookUp takes
+// it then.
+func (s *Scan) unshown(parent *Node, p string) Side {
+	s.mu.Lock()
+	psd := *parent.Side(s.statusRight)
+	s.mu.Unlock()
+	dir := path.Dir(p)
+	if dir == "." {
+		dir = ""
+	}
+	var err error
+	if psd.Kind == Dir {
+		_, err = s.root(s.statusRight).ReadDir(dir)
+		err = files.UnwrapPath(err)
+	}
+	nl := unlisted(&psd, err)
+	if nl == nil {
+		return Side{Kind: Missing}
+	}
+	if err != nil {
+		recorded, _ := s.statuses.Recorded(dir)
+		name := path.Base(p)
+		if slices.ContainsFunc(recorded, func(r source.Recorded) bool { return r.Name == name }) {
+			return Side{Kind: Missing}
+		}
+	}
+	return Side{Kind: Unknown, Err: nl}
 }
 
 // readStatus reads the status of the node n at p from the entry listed
@@ -1335,9 +1370,9 @@ func (s *Scan) Recheck(p string) {
 		l, lRaw := readSide(s.left, p, false)
 		r, rRaw := readSide(s.right, p, false)
 		if s.statuses != nil && s.statusRight {
-			r, rRaw = s.shown(p, r, rRaw)
+			r, rRaw = s.shown(n, p, r, rRaw)
 		} else if s.statuses != nil {
-			l, lRaw = s.shown(p, l, lRaw)
+			l, lRaw = s.shown(n, p, l, lRaw)
 		}
 		probe := &Node{Name: n.Name, Parent: n.Parent, L: l, R: r}
 		classify(probe, opts)

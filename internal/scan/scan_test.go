@@ -1006,7 +1006,10 @@ func TestRecordedBelowFile(t *testing.T) {
 // directory of the side with statuses that can be searched but not listed
 // are looked up alone, with their statuses, on either side. One missing is
 // gone, as is one recorded but not tracked, even though it is on disk, and
-// the directory keeps the error listing it.
+// the directory keeps the error listing it. Any other entry is unknown,
+// also below an untracked directory there. Each is the same when read
+// again, as after an edit, though those on disk can be read by name,
+// except one not on disk, which is then found missing.
 func TestUnlistedRecorded(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
@@ -1017,8 +1020,8 @@ func TestUnlistedRecorded(t *testing.T) {
 	}{{"left", false}, {"right", true}} {
 		right := tc.right
 		t.Run(tc.name, func(t *testing.T) {
-			plain := tree(t, map[string]string{"d/a": "x", "d/gone": "x", "d/other": "x", "d/staged": "s"})
-			disk := tree(t, map[string]string{"d/a": "y", "d/untracked": "u", "d/staged": "s"})
+			plain := tree(t, map[string]string{"d/a": "x", "d/gone": "x", "d/other": "x", "d/staged": "s", "d/both": "b", "d/x/y": "y"})
+			disk := tree(t, map[string]string{"d/a": "y", "d/untracked": "u", "d/staged": "s", "d/both": "b", "d/x/y": "y"})
 			st := statusRoot{
 				Disk:     source.Disk(disk),
 				statuses: map[string]string{"d/a": " M", "d/gone": " D", "d/staged": "D "},
@@ -1030,7 +1033,7 @@ func TestUnlistedRecorded(t *testing.T) {
 						{Name: "staged", Mode: unix.S_IFREG},
 					},
 				},
-				hidden: map[string]bool{"d/untracked": true, "d/staged": true},
+				hidden: map[string]bool{"d/untracked": true, "d/staged": true, "d/both": true, "d/x": true, "d/x/y": true},
 			}
 			d := filepath.Join(disk, "d")
 			if err := os.Chmod(d, 0o111); err != nil {
@@ -1053,24 +1056,37 @@ func TestUnlistedRecorded(t *testing.T) {
 			if n := s.Root.Find("d"); !errors.Is(side(n).Err, unix.EACCES) {
 				t.Errorf("d: error %v, want EACCES", side(n).Err)
 			}
-			for p, want := range map[string]struct {
+			wants := map[string]struct {
 				kind   Kind
 				status string
-			}{"d/a": {File, " M"}, "d/gone": {Missing, " D"}, "d/other": {Unknown, ""}, "d/staged": {Missing, "D "}} {
-				n := s.Root.Find(p)
-				if n == nil || side(n).Kind != want.kind || n.Status.String() != want.status {
-					t.Errorf("%s = %+v, want %v with status %q", p, n, want.kind, want.status)
+			}{
+				"d/a": {File, " M"}, "d/gone": {Missing, " D"}, "d/other": {Unknown, ""}, "d/staged": {Missing, "D "},
+				"d/both": {Unknown, ""}, "d/x": {Unknown, ""}, "d/x/y": {Unknown, ""},
+			}
+			check := func(when string) {
+				t.Helper()
+				for p, want := range wants {
+					n := s.Root.Find(p)
+					var nl NotListedError
+					if n == nil || side(n).Kind != want.kind || n.Status.String() != want.status ||
+						(want.kind == Unknown) != errors.As(side(n).Err, &nl) {
+						t.Errorf("%s: %s = %+v, want %v with status %q", when, p, n, want.kind, want.status)
+					}
 				}
 			}
+			check("scanned")
 			if n := s.Root.Find("d/untracked"); n != nil {
 				t.Errorf("d/untracked, not listed, is shown")
 			}
-			// Read again, as after an edit, d/staged stays missing,
-			// though it is on disk.
-			s.Recheck("d/staged")
-			if n := s.Root.Find("d/staged"); n == nil || side(n).Kind != Missing || n.Status.String() != "D " {
-				t.Errorf("d/staged read again = %+v, want missing with status \"D \"", n)
+			for p := range wants {
+				s.Recheck(p)
 			}
+			// d/other, which isn't on disk, is found missing by its name.
+			wants["d/other"] = struct {
+				kind   Kind
+				status string
+			}{Missing, ""}
+			check("read again")
 		})
 	}
 }
@@ -1104,6 +1120,35 @@ func TestRecheckHidden(t *testing.T) {
 	}
 	if n := s.Root.Find("unsure"); n != nil && !errors.Is(n.R.Err, errListed) {
 		t.Errorf("unsure: error %v, want %v", n.R.Err, errListed)
+	}
+}
+
+// TestRecheckParentGone checks that an entry on the side with statuses is
+// missing when read again once its directory is removed, or replaced by a
+// file or a symlink, as a new scan finds it, and not unknown, as one in a
+// directory that can't be listed.
+func TestRecheckParentGone(t *testing.T) {
+	files := map[string]string{"gone/f": "x", "file/f": "x", "link/f": "x"}
+	disk := tree(t, files)
+	st := statusRoot{Disk: source.Disk(disk), listed: new(sync.Map)}
+	s := Start(source.Disk(tree(t, files)), st, Options{}, nil)
+	s.Wait()
+	for _, dir := range []string{"gone", "file", "link"} {
+		if err := os.RemoveAll(filepath.Join(disk, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(disk, "file"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("file", filepath.Join(disk, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"gone/f", "file/f", "link/f"} {
+		s.Recheck(p)
+		if n := s.Root.Find(p); n == nil || n.R.Kind != Missing || n.R.Err != nil {
+			t.Errorf("%s read again = %+v, want missing", p, n)
+		}
 	}
 }
 

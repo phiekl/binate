@@ -378,10 +378,14 @@ waits for it.
   one missing is gone, as is one recorded but not tracked, though it is on
   disk. An error reading what a directory records leaves the directory with
   the error, once, and the entries read are shown with their statuses. An
-  entry on disk that the side with statuses doesn't show, as an ignored file
-  or one not tracked in a directory that can't be listed, stays missing there
-  when re-checked, and one shown is read as it is. An error telling whether
-  it is shown leaves the side unknown.
+  entry on disk that the side with statuses doesn't show, as an ignored file,
+  stays missing there when re-checked, and one shown is read as it is. An error
+  telling whether it is shown leaves the side unknown. Re-checked in a directory
+  that can't be listed, an entry stays as the scan shows it, missing where it is
+  recorded but not tracked and unknown otherwise, also below an untracked
+  directory there. One gone from disk is missing when re-checked, as reading
+  it by its name finds it gone, also where its directory is removed, or
+  replaced by a file or a symlink.
 
   Timestamp tests cover exact comparison, archive precision of 100 nanoseconds,
   one microsecond, one second and two seconds, rounding in both directions and
@@ -437,7 +441,15 @@ waits for it.
   statuses and keeps the listing error. Untracked entries are omitted, and a
   file whose deletion is staged is missing there, though it is on disk and
   ignored, also when read again after an edit. Such a file stays missing when
-  read again in a directory that can be listed too. If the directory can't be
+  read again in a directory that can be listed too, and in an untracked
+  directory in one that can't be listed. An untracked file found on the other
+  side is unknown there, also in an untracked directory, and when read again,
+  with the work tree on either side. An untracked file whose directory is
+  removed, or replaced by a file or a symlink, is missing when read again, as
+  a new scan shows it, on either side. An untracked file that the scan leaves
+  unknown in a directory that can't be listed is missing when read again once
+  it is gone, also where that directory can be listed by then or is removed or
+  replaced by a file. If the directory can't be
   searched either, its entries remain unknown. An unreadable index produces no
   recorded entries and reports errors for them, for listing and for status. A
   directory recorded only in **HEAD** reports an error if its tree object is
