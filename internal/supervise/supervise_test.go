@@ -146,6 +146,39 @@ func TestEditPathDirectoryMode(t *testing.T) {
 	}
 }
 
+// TestEditPathWhileRenaming checks that a path with ".." is opened while
+// files are renamed elsewhere, which makes openat2 fail with EAGAIN.
+func TestEditPathWhileRenaming(t *testing.T) {
+	r, _ := root(t)
+	p := &Parent{Left: Target{Path: r, Root: true}}
+	a := filepath.Join(t.TempDir(), "a")
+	if err := os.WriteFile(a, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = os.Rename(a, a+"b")
+				_ = os.Rename(a+"b", a)
+			}
+		}
+	}()
+	want := filepath.Join(realRoot(t, r), "file")
+	for i := range 5000 {
+		if got, err := editPath(t, p, Request{Side: Left, Path: "sub/../file"}); got != want {
+			t.Errorf("try %d: got %q, %v, want %q", i, got, err, want)
+			break
+		}
+	}
+	close(stop)
+	<-done
+}
+
 // TestEditPathNotRoot checks that a side that is no directory on disk,
 // as /dev/null, can't be edited.
 func TestEditPathNotRoot(t *testing.T) {

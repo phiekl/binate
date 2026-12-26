@@ -2021,7 +2021,7 @@ The editor is run by the unrestricted parent (see [Process
 structure](#process-structure)), attached to the terminal, and runs without
 Landlock. To edit in place, the child sends the parent which side to edit
 and the path relative to that side's root. The parent opens that path beneath
-the root with **openat2**(2) or, where it is unavailable, one name at a time,
+the root with **openat2**(2) or, where that isn't possible, one name at a time,
 without following symlinks or **..** out of it, and refuses anything but a
 regular file. The editor starts in the file's directory, the very one the
 parent opened, and is given only the file's name, as **./name**.

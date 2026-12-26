@@ -1025,5 +1025,6 @@ waits for it.
   directory, as `/dev/null`. The editor starts in
   the checked directory even after it is replaced by a symlink, and a relative
   editor program is located from binate's original working directory. The
-  fallback for systems without `openat2` is tested directly too.
+  fallback for systems without `openat2` is tested directly too, and as what
+  opens a path with `..` while files are renamed elsewhere.
 - **args:** option and argument parsing, and help.

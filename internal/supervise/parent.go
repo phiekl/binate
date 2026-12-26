@@ -178,8 +178,9 @@ func openBeneathDir(root, path string) (*os.File, string, error) {
 		Flags:   unix.O_PATH | unix.O_CLOEXEC | unix.O_DIRECTORY,
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS,
 	})
-	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM) {
-		// Before Linux 5.6, or filtered by seccomp, as in some containers.
+	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EAGAIN) {
+		// Before Linux 5.6, or filtered by seccomp, as in some containers, or
+		// a path with ".." while anything on the system was renamed or mounted.
 		fd, err = openBeneath(int(rootDir.Fd()), dirPath)
 	}
 	if err != nil {
