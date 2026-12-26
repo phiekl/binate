@@ -986,7 +986,7 @@ func TestEditPopup(t *testing.T) {
 func TestErrorPopup(t *testing.T) {
 	st := colors.Default()
 	scr := term.NewScreen(80, 24)
-	DrawError(scr, st, "Unable to edit", "Neither side is a regular file. The left is a directory and the right a symlink.")
+	DrawError(scr, st, "Unable to edit", 0, "Neither side is a regular file. The left is a directory and the right a symlink.")
 	lines := strings.Split(scr.String(), "\n")
 	// The title above a line, then the message wrapped at spaces, in red,
 	// narrower than 80 columns on a screen too narrow for that.
@@ -1019,7 +1019,7 @@ func TestErrorPopup(t *testing.T) {
 // its text.
 func TestErrorPopupList(t *testing.T) {
 	scr := term.NewScreen(80, 24)
-	DrawError(scr, colors.Default(), "Unable to open",
+	DrawError(scr, colors.Default(), "Unable to open", 0,
 		"Failed reading the left side (permission denied).",
 		"Only UTF-8 encoded text files can be opened (the right side is not), which is a longer text than fits.")
 	var got []string
@@ -1042,7 +1042,7 @@ func TestErrorPopupList(t *testing.T) {
 // A first text ending in a colon leads the list.
 func TestErrorPopupListLead(t *testing.T) {
 	scr := term.NewScreen(80, 24)
-	DrawError(scr, colors.Default(), "Unable to open", "Only regular files can be opened:", "The left side is a symlink.", "The right side is a socket.")
+	DrawError(scr, colors.Default(), "Unable to open", 0, "Only regular files can be opened:", "The left side is a symlink.", "The right side is a socket.")
 	var got []string
 	for _, line := range strings.Split(scr.String(), "\n") {
 		if line = strings.TrimSpace(line); strings.HasPrefix(line, "│ ") {
@@ -1060,12 +1060,49 @@ func TestErrorPopupListLead(t *testing.T) {
 	}
 }
 
+// TestErrorPopupScroll checks that a popup whose lines don't fit shows
+// those from the given one on, no further than for the last to be shown,
+// with arrows where there are more.
+func TestErrorPopupScroll(t *testing.T) {
+	texts := []string{"one", "two", "three", "four", "five"}
+	for _, tt := range []struct {
+		h, top     int
+		last, page int
+		want       string
+		up, down   bool
+	}{
+		{9, 0, 0, 4, "- one - two - three - four - five", false, false},
+		{9, 3, 0, 4, "- one - two - three - four - five", false, false},
+		{7, 0, 2, 2, "- one - two - three", false, true},
+		{7, 1, 2, 2, "- two - three - four", true, true},
+		{7, 2, 2, 2, "- three - four - five", true, false},
+		{7, 9, 2, 2, "- three - four - five", true, false},
+		{5, 1, 4, 1, "- two", true, true},
+	} {
+		scr := term.NewScreen(60, tt.h)
+		if last, page := ErrorScroll(scr, texts); last != tt.last || page != tt.page {
+			t.Errorf("%d rows: last %d, page %d, want %d, %d", tt.h, last, page, tt.last, tt.page)
+		}
+		DrawError(scr, colors.Default(), "Unable to open", tt.top, texts...)
+		out := scr.String()
+		var got []string
+		for _, line := range strings.Split(out, "\n") {
+			if line = strings.Trim(line, " │"); strings.HasPrefix(line, "- ") {
+				got = append(got, line)
+			}
+		}
+		if strings.Join(got, " ") != tt.want || strings.Contains(out, "▲") != tt.up || strings.Contains(out, "▼") != tt.down || !strings.Contains(out, "Unable to open") {
+			t.Errorf("%d rows from %d, want %q:\n%s", tt.h, tt.top, tt.want, out)
+		}
+	}
+}
+
 // On a screen wide enough, the error popup's text is wrapped at 80
 // columns.
 func TestErrorPopupWraps(t *testing.T) {
 	scr := term.NewScreen(160, 24)
 	text := strings.Repeat("word ", 40)
-	DrawError(scr, colors.Default(), "Unable to open", text)
+	DrawError(scr, colors.Default(), "Unable to open", 0, text)
 	widest := 0
 	for _, line := range strings.Split(scr.String(), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "│  word") {
@@ -1100,7 +1137,7 @@ func TestErrorTextBreaks(t *testing.T) {
 // An error may quote any text: it is escaped, not a panic.
 func TestDrawErrorEscapes(t *testing.T) {
 	scr := term.NewScreen(60, 12)
-	DrawError(scr, colors.Default(), "Failed", "bad name \"e\u0301\x1b\".")
+	DrawError(scr, colors.Default(), "Failed", 0, "bad name \"e\u0301\x1b\".")
 	if out := scr.String(); !strings.Contains(out, `\u0301\x1b`) {
 		t.Errorf("not escaped:\n%s", out)
 	}

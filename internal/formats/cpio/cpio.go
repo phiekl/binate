@@ -156,8 +156,8 @@ func put(root *archive.Root, tree *unpack.Tree, u *unpack.Unpacker, p *archive.P
 	})
 }
 
-// maxWarnings is how many of unpack's warnings are shown, as the popup
-// of them has as many lines as the screen.
+// maxWarnings is how many of unpack's warnings are shown, for the popup
+// of them to stay short.
 const maxWarnings = 5
 
 // warner gives unpack's warnings to root, the first maxWarnings of them,

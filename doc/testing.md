@@ -789,12 +789,14 @@ waits for it.
   not with Alt, * turning all off while any is on, and on when none is, keys not
   reaching the tree, closing with Esc, and scanning again for contents never
   read. Error popups close on any key without passing it through, and Ctrl+c
-  asks to quit. Expansion tests cover L and Shift+Right, and collapse through H
-  and Shift+Left. Filter tests cover F opening the bar, Tab switching its mode,
-  search bars ignoring Tab, and bash-style editing at the ends and in the middle
-  of words. Search tests cover /, n and N, wrapping, matches in collapsed
-  directories, skipping hidden identical entries, and Esc ending the search
-  before the filter. In a tree shown on its own, c, *, n, N and Shift+Down do
+  asks to quit. One that doesn't fit the screen scrolls instead with the keys
+  that do so elsewhere, and the next one starts at its first line. Expansion
+  tests cover L and Shift+Right, and collapse through H and Shift+Left. Filter
+  tests cover F opening the bar, Tab switching its mode, search bars ignoring
+  Tab, and bash-style editing at the ends and in the middle of words. Search
+  tests cover /, n and N, wrapping, matches in collapsed directories, skipping
+  hidden identical entries, and Esc ending the search before the filter.
+  In a tree shown on its own, c, *, n, N and Shift+Down do
   nothing, and neither does Tab in the filter bar. When something can't be
   opened, read or edited there, the message talks about the entry rather than
   the left side. An editable file is opened in the editor without the
@@ -844,9 +846,9 @@ waits for it.
   with any warnings of reading in a popup over it, titled by their sides,
   which a key closes. On failure, it hides the loading box and shows a
   side-specific error.
-  Any key, including Ctrl+c, closes the popup and ends the loop with the
-  error. If the terminal is already too small or shrinks below the minimum,
-  the loop ends immediately.
+  Any key that doesn't scroll the popup, including Ctrl+c, closes it and ends
+  the loop with the error. If the terminal is already too small or shrinks below
+  the minimum, the loop ends immediately.
 
   Opening tests cover Open in the menu on directories on both sides, the popup
   opening both with o or Enter, or either side with h or Right, closing with
@@ -927,7 +929,8 @@ waits for it.
   letters, and attributes not recorded in git revisions or in the archive, the
   diff view's panels following the set, the red error popup
   with its text wrapped at spaces, at 80 columns where the screen is wide
-  enough, and escaped, and more than one text as a list, and the quit prompt as
+  enough, and escaped, with more than one text as a list, and with arrows where
+  there are more lines than fit, and the quit prompt as
   dialog(1) draws it, in full and compact, with its focused button and the x of
   Exit. The diff view as drawn: collapsed and full context, overlapping and
   separate context ranges, clipping at file boundaries, very large context

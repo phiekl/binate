@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -284,6 +285,57 @@ func TestErrorPopup(t *testing.T) {
 	a.key(term.Ctrl('c'))
 	if a.errTitle != "" || !a.confirming || a.quit {
 		t.Errorf("Ctrl+C: popup %q, prompt %v, quit %v", a.errTitle, a.confirming, a.quit)
+	}
+}
+
+// TestErrorPopupScroll checks that the keys that scroll do so in a popup
+// that doesn't fit the screen, that any other key still closes it, and that
+// the next popup starts at its first line.
+func TestErrorPopupScroll(t *testing.T) {
+	a := testApp(80, 24)
+	main := &keyScreen{}
+	a.Main = main
+	// 30 lines, of which 20 fit.
+	texts := slices.Repeat([]string{"why"}, 30)
+	a.ShowError(unableToEdit, texts...)
+	for _, tt := range []struct {
+		k   term.Key
+		top int
+	}{
+		{term.Rune('k'), 0},
+		{term.Rune('j'), 1},
+		{term.Key{Code: term.KeyDown}, 2},
+		{term.Key{Code: term.KeyUp}, 1},
+		{term.Key{Code: term.KeyPgDn}, 10},
+		{term.Rune('j'), 10},
+		{term.Key{Code: term.KeyPgUp}, 0},
+		{term.Ctrl('f'), 10},
+		{term.Ctrl('b'), 0},
+		{term.Rune('G'), 10},
+		{term.Rune('g'), 10},
+		{term.Rune('g'), 0},
+		{term.Key{Code: term.KeyEnd}, 10},
+		{term.Key{Code: term.KeyHome}, 0},
+		{term.Rune('G'), 10},
+	} {
+		a.key(tt.k)
+		if a.errTitle == "" || a.errTop != tt.top {
+			t.Fatalf("%v: popup %q from line %d, want %d", tt.k, a.errTitle, a.errTop, tt.top)
+		}
+	}
+	// A larger screen has the last line at the bottom, and k leaves it.
+	a.screen.Resize(80, 30)
+	a.key(term.Rune('k'))
+	if a.errTop != 3 {
+		t.Errorf("k on a larger screen: from line %d, want 3", a.errTop)
+	}
+	a.key(term.Rune('x'))
+	if a.errTitle != "" || len(main.keys) != 0 {
+		t.Errorf("x: popup %q, passed on %v", a.errTitle, main.keys)
+	}
+	a.ShowError(unableToEdit, texts...)
+	if a.errTop != 0 {
+		t.Errorf("the next popup starts at line %d", a.errTop)
 	}
 }
 

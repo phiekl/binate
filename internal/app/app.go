@@ -91,9 +91,12 @@ type App struct {
 	quit       bool
 	confirming bool // the quit prompt is shown
 	// errTitle and errTexts are the error popup's, shown if errTitle is
-	// set.
+	// set. errTop is the first line of the texts shown, when not all fit,
+	// and errG is set after g, which goes to the start if repeated.
 	errTitle   string
 	errTexts   []string
+	errTop     int
+	errG       bool
 	cancelQuit bool // the quit prompt's Cancel button is focused
 	exitCode   int
 }
@@ -239,7 +242,7 @@ func (a *App) draw() {
 		}
 	}
 	if a.errTitle != "" && !a.tooSmall() {
-		view.DrawError(a.screen, a.Styles, a.errTitle, a.errTexts...)
+		view.DrawError(a.screen, a.Styles, a.errTitle, a.errTop, a.errTexts...)
 	}
 	if a.confirming && !a.tooSmall() {
 		view.DrawQuit(a.screen, a.Styles, !a.cancelQuit)
@@ -305,8 +308,11 @@ func (a *App) key(k term.Key) {
 		a.RequestQuit()
 		return
 	case a.errTitle != "":
-		// Any key closes the error popup, and goes no further.
-		a.errTitle = ""
+		// Any key that doesn't scroll the error popup closes it, and goes
+		// no further.
+		if !a.scrollError(k) {
+			a.errTitle = ""
+		}
 		return
 	case a.copying != nil:
 		return
@@ -316,11 +322,43 @@ func (a *App) key(k term.Key) {
 	}
 }
 
+// scrollError scrolls the error popup if its texts don't fit the screen
+// and k is one of the keys that scroll, and reports whether it was one.
+func (a *App) scrollError(k term.Key) bool {
+	last, page := view.ErrorScroll(a.screen, a.errTexts)
+	if last == 0 {
+		return false
+	}
+	// The screen may have grown since the last key.
+	top, g := min(a.errTop, last), a.errG
+	a.errG = false
+	switch {
+	case k == term.Rune('j') || k == term.Key{Code: term.KeyDown}:
+		top++
+	case k == term.Rune('k') || k == term.Key{Code: term.KeyUp}:
+		top--
+	case k == term.Key{Code: term.KeyPgDn} || k == term.Ctrl('f'):
+		top += page
+	case k == term.Key{Code: term.KeyPgUp} || k == term.Ctrl('b'):
+		top -= page
+	case k == term.Key{Code: term.KeyHome} || k == term.Rune('g') && g:
+		top = 0
+	case k == term.Key{Code: term.KeyEnd} || k == term.Rune('G'):
+		top = last
+	case k == term.Rune('g'):
+		a.errG = true
+	default:
+		return false
+	}
+	a.errTop = max(0, min(top, last))
+	return true
+}
+
 // ShowError shows the error popup, titled title, with texts, more than
 // one as a list, until a key closes it. Each text is made a sentence:
 // capitalized, and ending in a full stop.
 func (a *App) ShowError(title string, texts ...string) {
-	a.errTitle, a.errTexts = title, nil
+	a.errTitle, a.errTexts, a.errTop, a.errG = title, nil, 0, false
 	for _, text := range texts {
 		a.errTexts = append(a.errTexts, sentence(text))
 	}

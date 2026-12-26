@@ -669,12 +669,13 @@ initrds included. For a zip entry compressed with lzma, **binate** applies the
 limit to the smaller of the declared dictionary size and the entry's
 uncompressed size.
 
-A read error opens a box titled **Unable to read the left side** or **Unable
-to read the right side**. Pressing any key closes the box, prints the error
-and exits with status 2. On a terminal too small for the box, **binate**
-prints the error and exits immediately. Once an archive has loaded, **r**
-rescans the loaded tree. Restart the comparison to reread a changed tar file.
-See [Disk images](#disk-images) for how rescans handle changes to disk images.
+A read error opens a box titled **Unable to read the left side** or **Unable to
+read the right side**. Pressing any key that doesn't scroll the box (see
+[Keys](#keys)) closes it, prints the error and exits with status 2. On a
+terminal too small for the box, **binate** prints the error and exits
+immediately. Once an archive has loaded, **r** rescans the loaded tree. Restart
+the comparison to reread a changed tar file. See [Disk images](#disk-images) for
+how rescans handle changes to disk images.
 
 ### Tar entries and metadata
 
@@ -2012,8 +2013,9 @@ if it is an existing regular file. Directories, missing sides, symlinks, and
 it and shows a dimmed explanation for the unavailable side. The unavailable
 side's key does nothing. The menu leaves **Edit** out when neither side can
 be edited or no editor is set. If the editor fails to start or exits with an
-error status, a red box titled **Failed to edit** says why. Any key closes it
-without acting on the screen behind. **Ctrl+c** closes it and asks to quit.
+error status, a red box titled **Failed to edit** says why. Any key that doesn't
+scroll it closes it, without acting on the screen behind. **Ctrl+c** closes it
+and asks to quit.
 
 The editor is run by the unrestricted parent (see [Process
 structure](#process-structure)), attached to the terminal, and runs without
@@ -2052,7 +2054,10 @@ write to if you trust them.
 row selected. **j**, **k**, **Down**, **Up**, **Ctrl+f**, **PgDn**, **Ctrl+b**,
 **PgUp**, **gg**, **Home**, **G** and **End** move the selection, scrolling as
 needed, and any other key closes it, without acting on the screen behind. The
-selection only marks a row. These keys work everywhere:
+selection only marks a row. The same keys scroll a popup of an error or of
+warnings that doesn't fit the screen. An arrow on its border shows that there is
+more text above or below, and any other key closes it. These keys work
+everywhere:
 
 - **Ctrl+c**: Quit, once confirmed.
 

@@ -73,15 +73,12 @@ const listMark = "- "
 // the screen leaves room: narrower screens wrap it narrower.
 const errorWidth = 80
 
-// DrawError draws the error popup, centered over what s holds, in the quit
-// prompt's colour: the title in bold, and below a line the message, set
-// three columns in as in Help and wrapped at spaces to fit. More than one
-// text is a list, each starting with "- ", and its lines after the first
-// set in under its text, but for a first text ending in a colon, which
-// leads it. The title and texts are escaped as names are, since an error
-// may quote anything.
-func DrawError(s *term.Screen, st colors.Styles, title string, texts ...string) {
-	titleGlyphs := display.Name(title)
+// errorLines returns the lines of the error popup's texts on s, wrapped at
+// spaces to fit. More than one text is a list, each starting with "- ",
+// and its lines after the first set in under its text, but for a first
+// text ending in a colon, which leads it. The texts are escaped as names
+// are, since an error may quote anything.
+func errorLines(s *term.Screen, texts []string) [][]display.Glyph {
 	width := max(min(errorWidth, s.W-8), 1)
 	var lines [][]display.Glyph
 	for i, text := range texts {
@@ -101,6 +98,27 @@ func DrawError(s *term.Screen, st colors.Styles, title string, texts ...string) 
 	if len(lines) == 0 {
 		lines = [][]display.Glyph{nil}
 	}
+	return lines
+}
+
+// errorRows returns how many lines of text the error popup has room for on
+// s, besides its borders, the title and the line below it.
+func errorRows(s *term.Screen) int { return max(s.H-4, 0) }
+
+// ErrorScroll returns the last line that the error popup of texts can start
+// at on s, which is 0 when all lines fit, and the distance of a page.
+func ErrorScroll(s *term.Screen, texts []string) (last, page int) {
+	rows := errorRows(s)
+	return max(len(errorLines(s, texts))-rows, 0), max(rows-1, 1)
+}
+
+// DrawError draws the error popup, centered over what s holds, in the quit
+// prompt's colour: the title in bold, and below a line the lines of the
+// texts from top on, set three columns in as in Help. Arrows on the lines
+// above and below the texts show that there are more, as in Help.
+func DrawError(s *term.Screen, st colors.Styles, title string, top int, texts ...string) {
+	titleGlyphs := display.Name(title)
+	lines := errorLines(s, texts)
 	w := display.Width(titleGlyphs)
 	for _, l := range lines {
 		w = max(w, display.Width(l))
@@ -115,10 +133,15 @@ func DrawError(s *term.Screen, st colors.Styles, title string, texts ...string) 
 	esc := rowEscape(st.Escape, st.Quit)
 	s.Text(x+3, y+1, max(w-6, 0), titleGlyphs, st.Quit.With(term.Bold), esc)
 	s.Label(x, y+2, w, "├"+strings.Repeat("─", max(w-2, 0))+"┤", st.Quit)
-	for i, l := range lines {
-		if y+3+i >= y+h-1 {
-			break
-		}
+	rows := h - 4
+	top = max(0, min(top, len(lines)-rows))
+	for i, l := range lines[top : top+rows] {
 		s.Text(x+3, y+3+i, max(w-6, 0), l, st.Quit, esc)
+	}
+	if top > 0 {
+		s.Label(x+w-4, y+2, 1, "▲", st.Quit.With(term.Bold))
+	}
+	if top+rows < len(lines) {
+		s.Label(x+w-4, y+h-1, 1, "▼", st.Quit.With(term.Bold))
 	}
 }
