@@ -695,6 +695,21 @@ func TestReadDictLimit(t *testing.T) {
 	}
 }
 
+// TestReadDamagedZstd checks that a zstd part with a block larger than its
+// window is said to be damaged, and isn't taken for one over the dictionary
+// limit, either when it is read or when its format is detected.
+func TestReadDamagedZstd(t *testing.T) {
+	// A raw block of 2 KiB in a window of 1 KiB.
+	z := append([]byte("\x28\xb5\x2f\xfd\x00\x00\x01\x40\x00"), make([]byte, 2<<10)...)
+	_, err := tryRead(t, bytes.NewReader(z))
+	if err == nil || !strings.HasSuffix(err.Error(), "zstd block exceeds its size limit") {
+		t.Errorf("got %v", err)
+	}
+	if ok, err := Detect(bytes.NewReader(z)); ok || err != nil {
+		t.Errorf("detected %v, %v", ok, err)
+	}
+}
+
 // TestDetectDictLimitLater checks that a header after zeros, of a stream
 // whose later block, which the header runs into, declares a dictionary
 // over the limit, fails detection with the limit's error, and within the

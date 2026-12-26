@@ -454,6 +454,9 @@ func TestDetectFormat(t *testing.T) {
 		images = append(images, detectCase{"iso", img, "iso", ""}, detectCase{"hybrid iso", hybrid(img), "iso", ""},
 			detectCase{"iso in a disk image", disktest.MBR(string(img)), "disk", ""})
 	}
+	// A zstd frame of a raw block of 2 KiB in a window of 1 KiB, which isn't
+	// over the dictionary limit.
+	damaged := append([]byte("\x28\xb5\x2f\xfd\x00\x00\x01\x40\x00"), make([]byte, 2<<10)...)
 	for _, tc := range append(images, []detectCase{
 		{"tar", tarOf(t, dir, nil), "tar", ""},
 		{"gzip", gzipped(t, tarOf(t, dir, nil)), "tar", ""},
@@ -462,6 +465,7 @@ func TestDetectFormat(t *testing.T) {
 		{"cpio", cpioOf(t, dir), "cpio", ""},
 		{"initrd", append(cpioOf(t, dir), gzipped(t, cpioOf(t, dir))...), "cpio", ""},
 		{"gzipped cpio", gzipped(t, cpioOf(t, dir)), "cpio", ""},
+		{"damaged zstd", damaged, "", "archive by its start: give its format"},
 		{"disk", disktest.MBR("x"), "disk", ""},
 		{"disk without partitions", disktest.MBR(), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
 		{"tar of nothing", make([]byte, 10240), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive by its start: give its format, as cpio:, disk:, erofs:, fat:, iso:, tar:, uki: or zip: before it"},

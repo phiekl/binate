@@ -8,7 +8,7 @@ require (
 	golang.org/x/image v0.48.0
 	golang.org/x/sys v0.50.0
 	pxy.se/go/binate v0.0.0
-	pxy.se/go/initrd v0.2.0
+	pxy.se/go/initrd v0.2.1
 )
 
 require (

@@ -127,8 +127,10 @@ waits for it.
   past the cap give the cap's error, as an initrd's padding could be longer.
   Read errors, including ones during gzip detection, are propagated. An xz
   stream of tar or of text over the dictionary limit fails detection with the
-  limit's error. Within the limit the tar is detected and the text rejected. The
-  options `-g`, `--cached` and `-C` are refused with a hint to use `agitate`.
+  limit's error. Within the limit the tar is detected and the text rejected. A
+  damaged zstd block larger than its window is rejected with the hint, and not
+  with the limit's error. The options `-g`, `--cached` and `-C` are refused with
+  a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -558,7 +560,9 @@ waits for it.
   dictionary limit fails, saying how to raise it, and detecting it fails with
   the same error. Within the limit it reads. Detection also fails with that
   error for an xz part whose header, after zeros, runs into a later block
-  declaring a dictionary over the limit, and within the limit tells it.
+  declaring a dictionary over the limit, and within the limit tells it. A
+  damaged zstd part with a block larger than its window is said to be damaged
+  when read, and detection rejects it without the limit's error.
 
   Archive selection builds the tree from selected entries in archive order.
   Missing parent directories are created without recorded modes, owners or
