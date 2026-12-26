@@ -21,7 +21,9 @@ change Go can't see, as of the kernel. Tests that need Landlock skip on a kernel
 without it, and those that make repositories with git skip without git. Use
 `go test -v` to see skips. The tests unset inherited `GIT_` variables first, as
 a Git hook running them sets `GIT_DIR` and `GIT_INDEX_FILE`, which would point
-git at another repository than a test's own.
+git at another repository than a test's own. The packages whose tests compare
+the modes of files that they make set a umask of 022, as those would otherwise
+depend on the caller's.
 
 ## Scan benchmarks
 

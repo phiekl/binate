@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"pxy.se/go/git"
 
 	"pxy.se/go/binate/internal/scan"
@@ -53,6 +54,8 @@ func TestMain(m *testing.M) {
 			_ = os.Unsetenv(name)
 		}
 	}
+	// The modes of the files that the tests make depend on the umask.
+	unix.Umask(0o022)
 	os.Exit(m.Run())
 }
 

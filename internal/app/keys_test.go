@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"pxy.se/go/binate/internal/colors"
 	"pxy.se/go/binate/internal/display"
 	"pxy.se/go/binate/internal/scan"
@@ -21,6 +23,12 @@ import (
 	"pxy.se/go/binate/internal/tree"
 	"pxy.se/go/binate/internal/view"
 )
+
+func TestMain(m *testing.M) {
+	// The modes of the files that the tests make depend on the umask.
+	unix.Umask(0o022)
+	os.Exit(m.Run())
+}
 
 // keyScreen records the keys it is given.
 type keyScreen struct {

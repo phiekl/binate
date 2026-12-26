@@ -48,6 +48,8 @@ func TestMain(m *testing.M) {
 		return
 	}
 	clearGitEnv()
+	// The modes of the files that the tests make depend on the umask.
+	unix.Umask(0o022)
 	os.Exit(m.Run())
 }
 
