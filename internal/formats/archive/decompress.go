@@ -5,6 +5,7 @@
 package archive
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -124,15 +125,88 @@ func NewZstdReader(r io.Reader) (io.ReadCloser, error) {
 	}
 	// Of a stream, the memory limit, of 64 GiB by default, caps only the
 	// window.
-	z, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(window), zstd.WithDecoderMaxMemory(window))
+	z, err := zstd.NewReader(nil, zstd.WithDecoderMultistream(false), zstd.WithDecoderMaxWindow(window), zstd.WithDecoderMaxMemory(window))
 	if err != nil {
 		return nil, err
 	}
-	zr := z.IOReadCloser()
-	return struct {
-		io.Reader
-		io.Closer
-	}{limitErrs{zr}, zr}, nil
+	f := &zstdFrames{br: bufio.NewReader(r), z: z}
+	f.err = f.next()
+	return f, nil
+}
+
+// zstdFrames reads zstd frames one after another. It checks the window in
+// the header of each frame before the decoder reads it, as the decoder
+// returns the same error for a window over the limit and for damaged data
+// with a block that exceeds its size limit.
+type zstdFrames struct {
+	br *bufio.Reader
+	z  *zstd.Decoder
+	// err is how the stream ended, io.EOF or an error, once it has.
+	err error
+}
+
+func (f *zstdFrames) Read(b []byte) (int, error) {
+	for f.err == nil {
+		n, err := f.z.Read(b)
+		if n > 0 || err == nil {
+			// The decoder returns the error again on the next read.
+			return n, nil
+		}
+		if err == io.EOF {
+			err = f.next()
+		}
+		f.err = err
+	}
+	return 0, f.err
+}
+
+// next starts the decoder on the next frame, after any skippable ones. It
+// returns io.EOF if there is none, and a DictLimitError if the window of
+// the frame is over the limit. It waits for no more than the header, as the
+// stream may have nothing after a short frame for now, or fail there.
+func (f *zstdFrames) next() error {
+	for n := 1; ; n++ {
+		head, err := f.br.Peek(n)
+		if err == io.EOF && n > 1 {
+			err = io.ErrUnexpectedEOF
+		}
+		if err != nil {
+			return err
+		}
+		var h zstd.Header
+		err = h.Decode(head)
+		if err == io.ErrUnexpectedEOF {
+			// The header is longer.
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if h.Skippable {
+			_, err := io.CopyN(io.Discard, f.br, int64(h.HeaderSize)+int64(h.SkippableSize))
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			if err != nil {
+				return err
+			}
+			n = 0
+			continue
+		}
+		window := h.WindowSize
+		if h.SingleSegment {
+			window = h.FrameContentSize
+		}
+		if dictLimit != 0 && window > uint64(dictLimit) {
+			return &DictLimitError{Err: zstd.ErrWindowSizeExceeded, limit: dictLimit}
+		}
+		return f.z.Reset(f.br)
+	}
+}
+
+func (f *zstdFrames) Close() error {
+	f.z.Close()
+	return nil
 }
 
 // limitErrs reads r, its errors of a stream over the dictionary limit
@@ -162,7 +236,9 @@ func (e *DictLimitError) Error() string {
 func (e *DictLimitError) Unwrap() error { return e.Err }
 
 // DictLimitErr returns err, as a DictLimitError if it is of a stream of
-// xz, lzma or zstd over the dictionary limit.
+// xz, lzma or zstd over the dictionary limit. It also takes the error of a
+// damaged zstd block that exceeds its size limit for one, as the decoder
+// returns the same error for both.
 func DictLimitErr(err error) error {
 	if err == nil || dictLimit == 0 {
 		return err

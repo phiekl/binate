@@ -1134,6 +1134,9 @@ func TestDetect(t *testing.T) {
 		{"bzip2", bz, true},
 		{"zstd, a block of noise", zst.Bytes(), true},
 		{"skippable frame, then zstd", append(skippableFrame(0x50, 4), zst.Bytes()...), true},
+		// A raw block of 2 KiB in a window of 1 KiB, which isn't an error of
+		// the dictionary limit.
+		{"zstd, a block larger than its window", append([]byte("\x28\xb5\x2f\xfd\x00\x00\x01\x40\x00"), make([]byte, 2<<10)...), false},
 		{"end", make([]byte, 2*blockSize), false},
 		{"disk image", iso, false},
 		{"13 zeros, as lzma", append(make([]byte, 13), bytes.Repeat([]byte("binary "), 100)...), false},

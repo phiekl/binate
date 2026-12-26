@@ -524,6 +524,13 @@ waits for it.
   K, M or G, and rejects smaller sizes, negative and fractional ones, other
   suffixes, spaces and sizes that overflow. Limits print in the largest unit
   that divides them.
+
+  The frames of a zstd stream read one after another, with skippable and empty
+  ones between them. A window over the limit fails with the limit's error, in
+  the first frame or a later one, as does a single segment that is too large. A
+  damaged block larger than its window, text after a frame and data cut short
+  fail with the decompressor's error instead. A window over the limit reads
+  without a limit. Short frames read before an error that follows them.
 - **formats/cpio:** An initrd of an uncompressed early microcode archive and a
   main archive, uncompressed or compressed with gzip, zstd or lzo, reads as the
   tree of both, the later replacing a file of the earlier. Hard links count
@@ -682,8 +689,8 @@ waits for it.
   plain tar. Detection tests cover compressed and uncompressed headers,
   including a zstd block of noise after a skippable frame. Detection rejects
   empty archives, a disk image's zeros, a short run of zeros resembling
-  lzma, gzipped text or empty input, lzop, a lone skippable frame, zip,
-  plain text and zero-byte input.
+  lzma, gzipped text or empty input, lzop, a lone skippable frame, a damaged
+  zstd block larger than its window, zip, plain text and zero-byte input.
 
   Stream tests cover concatenated gzip members, trailing gzip zero padding
   and trailing bytes that do not start another bzip2 stream. They reject
