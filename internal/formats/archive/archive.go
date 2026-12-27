@@ -1266,7 +1266,9 @@ func (r *Root) Puts(rel string, e *Entry) bool {
 // directories, else where the archive names it, a symlink or a file in
 // the way replaced by a directory.
 func (r *Root) place(rel string) string {
-	if rel == "" {
+	// Without symlinks to follow, walk returns the path that it is given. It
+	// takes long for a deep one, as it looks up each directory on the way.
+	if rel == "" || r.follow == nil {
 		return rel
 	}
 	dir, _ := r.walk(dirOf(rel))

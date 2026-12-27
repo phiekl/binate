@@ -487,7 +487,8 @@ waits for it.
   directly too. A root read into a temporary file after another stores its
   files, copies its archive and decompresses parts after the other's, frees
   that space without touching them, and the file truncated back leaves them
-  intact. A
+  intact. Putting an entry in a deep directory doesn't walk the directories of
+  its path where no symlink is followed. A
   directory of a root, as one opened, has the entries below it, with their
   paths in the archive.
   An entry that refers to a range of its archive can read from the backing

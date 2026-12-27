@@ -1005,6 +1005,22 @@ func TestSub(t *testing.T) {
 	}
 }
 
+// TestPutDeep checks that putting an entry in a deep directory that is
+// there doesn't walk the directories of its path, where no symlink is
+// followed. A small archive can have many paths of thousands of them.
+func TestPutDeep(t *testing.T) {
+	r := newRoot(t, nil)
+	dir := strings.Repeat("a/", 2000)
+	putFile(t, r, dir+"f", "f")
+	e := &Entry{Stat: stat.Stat{Mode: unix.S_IFREG | 0o644}}
+	if n := testing.AllocsPerRun(10, func() { r.Put(dir+"g", e) }); n > 100 {
+		t.Errorf("%v allocations to put a file 2000 directories deep", n)
+	}
+	if got := contents(t, r, dir+"f"); got != "f" {
+		t.Errorf("the file put before holds %q", got)
+	}
+}
+
 // TestScratch checks that scratch space follows the archive copied, and
 // the scratch space before, and is read as written, and that files stored
 // follow it, while Finish frees it.
