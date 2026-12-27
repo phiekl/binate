@@ -289,7 +289,7 @@ func (e *entryActions) readOpened(roots [2]source.Root, within, at [2]string, ar
 			p := &progress[i]
 			st.Entries += p.Entries()
 			st.Read += p.Read()
-			st.Total += sizes[i]
+			st.Total += p.Total(f, sizes[i])
 			if current := p.Current(); current != "" {
 				st.Current = current
 			}

@@ -480,6 +480,13 @@ func TestOpenArchives(t *testing.T) {
 	}
 	fail = errors.New("canceled")
 	r = read()
+	// The bar's total follows the file, growing meanwhile.
+	if err := os.Truncate(filepath.Join(right, "arc"), 100); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.cfg.Status().Total; got != 100 {
+		t.Errorf("grown to 100 bytes: total %d", got)
+	}
 	a.key(term.Key{Code: term.KeyEsc})
 	<-r.done
 	r.Tick()

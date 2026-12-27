@@ -2969,3 +2969,24 @@ func TestReadStatus(t *testing.T) {
 		}
 	}
 }
+
+// TestReadStatusGrown checks that the total follows an archive that grows
+// after it was opened, for the bar not to be full before all of it is read.
+func TestReadStatusGrown(t *testing.T) {
+	path := writeFile(t, filepath.Join(t.TempDir(), "a.tar"), make([]byte, 100))
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	c := &child{archives: [2]*os.File{f}, sizes: [2]int64{100}}
+	if _, err := io.CopyN(io.Discard, c.progress[0].Count(f), 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, 400); err != nil {
+		t.Fatal(err)
+	}
+	if st := c.readStatus(); st.Read != 100 || st.Total != 400 {
+		t.Errorf("read %d of %d, want 100 of 400", st.Read, st.Total)
+	}
+}

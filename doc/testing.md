@@ -101,21 +101,21 @@ waits for it.
   path mode refuses bare files, pipes, FIFOs and `/dev/zero` without waiting. A
   bare `/dev/null` path or symlink represents an empty tree opposite a directory
   or revision. It is refused on both sides. The combined archive size is known
-  for regular files, including zero-length files. A pipe makes the total
-  unknown. An archive read in another for a colon path adds its size to the
-  total and what is read of it to the amount read. Reading a side, from a file
-  or a pipe, and an archive in it is stopped as the other side fails, also once
-  all that is left to read is in the temporary file. A file that has grown since
-  it was opened, or grows while it is read from start to end, is read to its
-  end, also one opened in the tree. The path is shown cleaned while it is read,
-  and in the header opposite git as the tree's titles show what was opened, an
-  entry with a colon in its name too, and an archive's `@` and archives to
-  select after its path. A `..` after a colon stays in the archive before it,
-  and names nothing without one. One taking an `@` leaves the archives to
-  select, which are then refused. An entry by the whole name, or by a name
-  before a colon, that can't be read fails rather than one before another colon
-  being opened. A directory or a symlink before a colon, a trailing one too, is
-  said to be no archive.
+  for regular files, including zero-length files, and follows a file whose size
+  changes. A pipe makes the total unknown. An archive read in another for a
+  colon path adds its size to the total and what is read of it to the amount
+  read. Reading a side, from a file or a pipe, and an archive in it is stopped
+  as the other side fails, also once all that is left to read is in the
+  temporary file. A file that has grown since it was opened, or grows while it
+  is read from start to end, is read to its end, also one opened in the tree.
+  The path is shown cleaned while it is read, and in the header opposite git as
+  the tree's titles show what was opened, an entry with a colon in its name too,
+  and an archive's `@` and archives to select after its path. A `..` after a
+  colon stays in the archive before it, and names nothing without one. One
+  taking an `@` leaves the archives to select, which are then refused. An entry
+  by the whole name, or by a name before a colon, that can't be read fails
+  rather than one before another colon being opened. A directory or a symlink
+  before a colon, a trailing one too, is said to be no archive.
 
   As `imaginate`, the child detects bare archive files. Directories, `/dev/null`
   and explicit prefixes work as in `binate`. Detection recognises plain and
@@ -522,7 +522,8 @@ waits for it.
   descriptor, even if the root has no entries. An opened directory uses the
   reloaded archive tree, including in a comparison with git. Reloading skips
   unchanged roots, pipe inputs and roots without a reread function. Reread
-  errors are returned.
+  errors are returned. The total to read follows the file's size, up and down,
+  stays once the file is closed, and is never less than what was read.
   Scratch space, as compressed parts are decompressed to, follows the copy
   and the scratch space before it, reads back what was written, and is freed
   with the copy, while files stored after it are kept. Writing to it ends once

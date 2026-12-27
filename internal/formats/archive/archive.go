@@ -379,12 +379,28 @@ func NewBlob(dir string) (*os.File, error) {
 type Progress struct {
 	read, entries atomic.Int64
 	current       atomic.Pointer[string]
+	// size is the size of the archive's file that Total saw last, or nil.
+	size atomic.Pointer[int64]
 }
 
 // Read returns how much of the archive has been read, as given, before
 // it is decompressed.
 func (p *Progress) Read() int64 {
 	return p.read.Load()
+}
+
+// Total returns how much of the archive there is to read: the size of f,
+// the file it is read from, which was size when it was opened and can change
+// until it is read. Once f is closed, it is the size last seen. It is never
+// less than what was read.
+func (p *Progress) Total(f interface{ Stat() (fs.FileInfo, error) }, size int64) int64 {
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+		size = info.Size()
+		p.size.Store(&size)
+	} else if last := p.size.Load(); last != nil {
+		size = *last
+	}
+	return max(size, p.read.Load())
 }
 
 // Entries returns the number of entries read.

@@ -1065,6 +1065,42 @@ func TestScratch(t *testing.T) {
 	}
 }
 
+// TestProgressTotal checks that the total follows the size of a file, up
+// and down, is kept once the file is closed, and is never less than what
+// was read.
+func TestProgressTotal(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	var p Progress
+	check := func(when string, want int64) {
+		t.Helper()
+		if got := p.Total(f, 10); got != want {
+			t.Errorf("%s: total %d, want %d", when, got, want)
+		}
+	}
+	resize := func(size int64) {
+		t.Helper()
+		if err := f.Truncate(size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resize(50)
+	check("grown", 50)
+	resize(30)
+	check("shrunk", 30)
+	_ = f.Close()
+	check("closed", 30)
+	if _, err := io.Copy(io.Discard, p.Count(strings.NewReader(strings.Repeat("x", 40)))); err != nil {
+		t.Fatal(err)
+	}
+	check("read beyond that", 40)
+	p = Progress{}
+	check("closed before its size was seen", 10)
+}
+
 // stoppable is a source that is stopped once err is set.
 type stoppable struct {
 	io.Reader

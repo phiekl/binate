@@ -1224,8 +1224,12 @@ func (c *child) readStatus() view.ReadStatus {
 		inner := &c.innerProgress[i]
 		st.Entries += p.Entries() + inner.Entries()
 		st.Read += p.Read() + inner.Read()
-		st.Total += max(c.sizes[i], 0) + c.innerSizes[i].Load()
-		known = known && c.sizes[i] >= 0
+		st.Total += c.innerSizes[i].Load()
+		if c.sizes[i] >= 0 {
+			st.Total += p.Total(f, c.sizes[i])
+		} else {
+			known = false
+		}
 		// Of one still being read, not one read whole.
 		current := cmp.Or(inner.Current(), p.Current())
 		if current != "" && !c.done[i].Load() {
