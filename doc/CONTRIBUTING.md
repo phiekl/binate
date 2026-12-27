@@ -28,8 +28,8 @@ SPDX-License-Identifier: MIT
   Messages on stderr follow the usual `error: what: why` form of command-line
   tools instead. Say "unable to" for what isn't possible and "failed" for what
   went wrong trying, in popups' titles too. A popup's text is a sentence,
-  capitalized and ending in a full stop, without raw paths from the operating
-  system.
+  capitalized unless it can start with a file's name, and ending in a full stop,
+  without raw paths from the operating system.
 - Format code with gofmt and fix issues reported by `go vet` and staticcheck.
 - Wrap Markdown documents at 80 columns.
 - Run `make test` and `make test TAGS=landlocktsync` to test both Landlock

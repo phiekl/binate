@@ -9,6 +9,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -355,8 +356,8 @@ func (a *App) scrollError(k term.Key) bool {
 }
 
 // ShowError shows the error popup, titled title, with texts, more than
-// one as a list, until a key closes it. Each text is made a sentence:
-// capitalized, and ending in a full stop.
+// one as a list, until a key closes it. Each text is made a sentence (see
+// sentence).
 func (a *App) ShowError(title string, texts ...string) {
 	a.errTitle, a.errTexts, a.errTop, a.errG = title, nil, 0, false
 	for _, text := range texts {
@@ -365,17 +366,26 @@ func (a *App) ShowError(title string, texts ...string) {
 }
 
 // sentence capitalizes s and ends it in a full stop, unless it ends in
-// punctuation already, or a colon, as one leading a list.
+// punctuation already, or a colon, as one leading a list. The start of a
+// text such as "my file.tar: unexpected EOF" is kept as it is, as it can be
+// a file's name, which can hold spaces too.
 func sentence(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
+	if s == "" {
 		return s
 	}
-	s = string(unicode.ToUpper(r)) + s[n:]
+	if !strings.Contains(s, ": ") {
+		s = capitalize(s)
+	}
 	if !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, "!") && !strings.HasSuffix(s, "?") && !strings.HasSuffix(s, ":") {
 		s += "."
 	}
 	return s
+}
+
+// capitalize returns s with its first letter in upper case.
+func capitalize(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
 }
 
 // errorText returns err's text for the error popup: its sentence, if it
@@ -384,6 +394,10 @@ func errorText(err error) string {
 	var s interface{ Sentence() string }
 	if errors.As(err, &s) {
 		return s.Sentence()
+	}
+	if p, ok := err.(*fs.PathError); ok {
+		// It starts with what failed, as "open", and not with a name.
+		return capitalize(p.Error())
 	}
 	return err.Error()
 }

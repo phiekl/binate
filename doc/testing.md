@@ -797,12 +797,14 @@ waits for it.
   reaching the tree, closing with Esc, and scanning again for contents never
   read. Error popups close on any key without passing it through, and Ctrl+c
   asks to quit. One that doesn't fit the screen scrolls instead with the keys
-  that do so elsewhere, and the next one starts at its first line. Expansion
-  tests cover L and Shift+Right, and collapse through H and Shift+Left. Filter
-  tests cover F opening the bar, Tab switching its mode, search bars ignoring
-  Tab, and bash-style editing at the ends and in the middle of words. Search
-  tests cover /, n and N, wrapping, matches in collapsed directories, skipping
-  hidden identical entries, and Esc ending the search before the filter.
+  that do so elsewhere, and the next one starts at its first line. Their texts
+  start with a capital, but a file's name before a colon keeps its case.
+  Expansion tests cover L and Shift+Right, and collapse through H and
+  Shift+Left. Filter tests cover F opening the bar, Tab switching its mode,
+  search bars ignoring Tab, and bash-style editing at the ends and in the middle
+  of words. Search tests cover /, n and N, wrapping, matches in collapsed
+  directories, skipping hidden identical entries, and Esc ending the search
+  before the filter.
   In a tree shown on its own, c, *, n, N and Shift+Down do
   nothing, and neither does Tab in the filter bar. When something can't be
   opened, read or edited there, the message talks about the entry rather than
