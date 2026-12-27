@@ -849,6 +849,13 @@ func TestBreakLines(t *testing.T) {
 		{"abcdefghij", 4, []string{"abcd", "efgh", "ij"}},
 		{"日本語", 3, []string{"日", "本", "語"}},
 		{"a\x1b b", 3, []string{`a\x`, `1b`, "b"}},
+		{"ab cd", 2, []string{"ab", "cd"}},
+		{"one a b", 5, []string{"one a", "b"}},
+		{"one a  b", 5, []string{"one a", "  b"}},
+		{"one a  b", 6, []string{"one a", "  b"}},
+		{"one a  b", 7, []string{"one a", "  b"}},
+		{"  indented", 6, []string{"  inde", "nted"}},
+		{"a      b", 4, []string{"a", "    ", "  b"}},
 	} {
 		var got []string
 		for _, line := range breakLines(display.Name(tt.in), tt.width) {
@@ -1112,6 +1119,17 @@ func TestErrorPopupWraps(t *testing.T) {
 	// 16 words of 4 letters and the spaces between them.
 	if widest != 79 {
 		t.Errorf("text wrapped at %d columns:\n%s", widest, scr.String())
+	}
+}
+
+// TestErrorPopupSpaces checks that the error popup shows each space of a
+// name, as two names can differ only in how many they have, and a line break
+// as a space.
+func TestErrorPopupSpaces(t *testing.T) {
+	scr := term.NewScreen(80, 24)
+	DrawError(scr, colors.Default(), "Unable to open", 0, `can't open "a  b":`+"\nno such file.")
+	if want := `│  can't open "a  b": no such file.  │`; !strings.Contains(scr.String(), want) {
+		t.Errorf("want %q in:\n%s", want, scr.String())
 	}
 }
 

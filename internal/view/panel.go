@@ -82,7 +82,8 @@ func errorLines(s *term.Screen, texts []string) [][]display.Glyph {
 	width := max(min(errorWidth, s.W-8), 1)
 	var lines [][]display.Glyph
 	for i, text := range texts {
-		glyphs := display.Name(strings.Join(strings.Fields(text), " "))
+		// Names keep their spaces, as two can differ only in how many they have.
+		glyphs := display.Name(strings.ReplaceAll(text, "\n", " "))
 		if len(texts) == 1 || i == 0 && strings.HasSuffix(text, ":") {
 			lines = append(lines, breakLines(glyphs, width)...)
 			continue

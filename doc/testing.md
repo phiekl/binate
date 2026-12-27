@@ -931,11 +931,12 @@ waits for it.
   letters, and attributes not recorded in git revisions or in the archive, the
   diff view's panels following the set, the red error popup
   with its text wrapped at spaces, at 80 columns where the screen is wide
-  enough, and escaped, with more than one text as a list, and with arrows where
-  there are more lines than fit, and the quit prompt as
-  dialog(1) draws it, in full and compact, with its focused button and the x of
-  Exit. The diff view as drawn: collapsed and full context, overlapping and
-  separate context ranges, clipping at file boundaries, very large context
+  enough, escaped and with repeated spaces kept, also where a line is wrapped,
+  with more than one text as a list, and with arrows where there are more lines
+  than fit, and the quit prompt as dialog(1) draws it, in full and compact, with
+  its focused button and the x of Exit. The diff view as drawn: collapsed and
+  full context, overlapping and separate context ranges, clipping at file
+  boundaries, very large context
   values, in-line and escape highlighting, wrapping, scrolling sideways, change
   jumps, also from a block scrolled to by hand, and keeping the position when
   the texts are reloaded. An action's result replaces the diff view's panels,

@@ -155,33 +155,39 @@ func drawSideErrors(s *term.Screen, p Panes, y, h int, errors [2]string, st colo
 	}
 }
 
-// breakLines breaks glyphs into lines of at most width columns, after a
-// space where there is one, and leaves out the space.
+// breakLines breaks glyphs into lines of at most width columns, at a space
+// where there is one, and leaves out the space. More than one space in a row
+// start the next line instead, as they wouldn't be seen at the end of one,
+// and two names can differ only in how many they have.
 func breakLines(glyphs []display.Glyph, width int) [][]display.Glyph {
+	space := func(i int) bool {
+		return i < len(glyphs) && glyphs[i].R == ' ' && !glyphs[i].Esc
+	}
 	var lines [][]display.Glyph
 	for len(glyphs) > 0 && width > 0 {
 		if display.Width(glyphs) <= width {
 			return append(lines, glyphs)
 		}
-		end, w, space := 0, 0, -1
+		// at is the last start of spaces that a line can end before.
+		end, w, at := 0, 0, 0
 		for end < len(glyphs) && w+int(glyphs[end].W) <= width {
-			if glyphs[end].R == ' ' && !glyphs[end].Esc {
-				space = end
-			}
 			w += int(glyphs[end].W)
 			end++
+			if space(end) && !space(end-1) {
+				at = end
+			}
 		}
 		switch {
-		case end < len(glyphs) && glyphs[end].R == ' ' && !glyphs[end].Esc:
-			lines = append(lines, glyphs[:end])
-			glyphs = glyphs[end+1:]
-		case space > 0:
-			lines = append(lines, glyphs[:space])
-			glyphs = glyphs[space+1:]
-		default:
+		case at == 0:
 			end = max(end, 1)
 			lines = append(lines, glyphs[:end])
 			glyphs = glyphs[end:]
+		case space(at + 1):
+			lines = append(lines, glyphs[:at])
+			glyphs = glyphs[at:]
+		default:
+			lines = append(lines, glyphs[:at])
+			glyphs = glyphs[at+1:]
 		}
 	}
 	return lines
