@@ -7,10 +7,12 @@ package main
 import (
 	stdzip "archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -256,6 +258,43 @@ func TestReadArchiveGrown(t *testing.T) {
 	}
 }
 
+// logHook calls itself for all that is logged.
+type logHook func()
+
+func (h logHook) Enabled(context.Context, slog.Level) bool  { return true }
+func (h logHook) Handle(context.Context, slog.Record) error { h(); return nil }
+func (h logHook) WithAttrs([]slog.Attr) slog.Handler        { return h }
+func (h logHook) WithGroup(string) slog.Handler             { return h }
+
+// TestOpenArchiveGrown checks that a tar archive opened in the tree that
+// grows as it is read is read to its end.
+func TestOpenArchiveGrown(t *testing.T) {
+	data := tarOf(t, writeFiles(t, map[string]string{"a": "first", "b": "second", "c": "third"}), nil)
+	// Cut after an entry, it reads without an error.
+	cut := bytes.Index(data, []byte("second")) + 512
+	path := writeFile(t, filepath.Join(t.TempDir(), "a.tar"), data[:cut])
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	blob, err := archive.NewBlob(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blob.Close() })
+	// It logs that it reads the archive once it has its size.
+	grow := logHook(func() { writeFile(t, path, data) })
+	c := &child{blobs: [2]*os.File{blob}, log: slog.New(grow)}
+	root, err := c.openArchive(0, f, "a.tar", nil, make(chan struct{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.Entry("c", false); err != nil {
+		t.Errorf("c: %v", err)
+	}
+}
+
 // TestStopFileGrows checks that a file that grows while it is read from
 // start to end is read to its new end.
 func TestStopFileGrows(t *testing.T) {
@@ -264,7 +303,7 @@ func TestStopFileGrows(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
-	src := stopFile{&stopSection{SectionReader: io.NewSectionReader(f, 0, 0), ra: f, file: f}}
+	src := stopReaderAt(f, 0, nil)
 	if _, err := f.WriteAt([]byte("added"), 0); err != nil {
 		t.Fatal(err)
 	}

@@ -706,8 +706,7 @@ func (c *child) openSelected(i int, f source.File, name, set string, p *archive.
 	var r io.Reader
 	var format string
 	if ra, size, ok := readerAt(f); ok {
-		file, _ := ra.(*os.File)
-		src := &stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: stop, ra: ra, file: file}
+		src := stopReaderAt(ra, size, stop)
 		format, err = detectFormat(func() io.Reader { return io.NewSectionReader(src, 0, size) })
 		r = src
 	} else {
@@ -853,9 +852,24 @@ func (s *stopSection) Stopped() error {
 	}
 }
 
-// stopFile is the file of a side's archive. Read reads file itself, beyond
-// the section too, for a format read from start to end, as tar, to have what
-// is added to the file meanwhile.
+// stopReaderAt returns ra, an archive of size, to read until stop is
+// closed: as a stopFile if it is a file on disk, and else, as a file of an
+// archive, which doesn't change, as a stopSection.
+func stopReaderAt(ra io.ReaderAt, size int64, stop <-chan struct{}) interface {
+	io.ReaderAt
+	archive.Stopper
+} {
+	s := &stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: stop, ra: ra}
+	if f, ok := ra.(*os.File); ok {
+		s.file = f
+		return stopFile{s}
+	}
+	return s
+}
+
+// stopFile is a file on disk, read as an archive. Read reads file itself,
+// beyond the section too, for a format read from start to end, as tar, to
+// have what is added to the file meanwhile.
 type stopFile struct {
 	*stopSection
 }
@@ -984,7 +998,7 @@ func (c *child) readArchive(i int, side input) (input, error) {
 	// The size is that of now, as the file may have grown since it was
 	// opened, while the other side was read.
 	if ra, size, ok := readerAt(f); ok {
-		src = stopFile{&stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: c.stops[i], ra: ra, file: f}}
+		src = stopReaderAt(ra, size, c.stops[i])
 	} else {
 		src = &stopReader{r: files.PipeReader(f), stop: c.stops[i]}
 	}

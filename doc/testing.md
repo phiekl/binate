@@ -107,14 +107,15 @@ waits for it.
   or a pipe, and an archive in it is stopped as the other side fails, also once
   all that is left to read is in the temporary file. A file that has grown since
   it was opened, or grows while it is read from start to end, is read to its
-  end. The path is shown cleaned while it is read, and in the header opposite
-  git as the tree's titles show what was opened, an entry with a colon in its
-  name too, and an archive's `@` and archives to select after its path. A `..`
-  after a colon stays in the archive before it, and names nothing without one.
-  One taking an `@` leaves the archives to select, which are then refused. An
-  entry by the whole name, or by a name before a colon, that can't be read fails
-  rather than one before another colon being opened. A directory or a symlink
-  before a colon, a trailing one too, is said to be no archive.
+  end, also one opened in the tree. The path is shown cleaned while it is read,
+  and in the header opposite git as the tree's titles show what was opened, an
+  entry with a colon in its name too, and an archive's `@` and archives to
+  select after its path. A `..` after a colon stays in the archive before it,
+  and names nothing without one. One taking an `@` leaves the archives to
+  select, which are then refused. An entry by the whole name, or by a name
+  before a colon, that can't be read fails rather than one before another colon
+  being opened. A directory or a symlink before a colon, a trailing one too, is
+  said to be no archive.
 
   As `imaginate`, the child detects bare archive files. Directories, `/dev/null`
   and explicit prefixes work as in `binate`. Detection recognises plain and
