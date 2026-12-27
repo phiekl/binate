@@ -86,6 +86,7 @@ FUZZ_TESTS := \
 	display:FuzzContent display:FuzzContentPartial display:FuzzName display:FuzzStderr display:FuzzShellQuote \
 	term:FuzzParseKey diff:FuzzLines diff:FuzzInline \
 	formats/cpio:FuzzRead \
+	formats/deb:FuzzRead \
 	formats/disk:FuzzRead \
 	formats/erofs:FuzzRead \
 	formats/fat:FuzzRead \

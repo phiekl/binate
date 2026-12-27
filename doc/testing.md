@@ -90,7 +90,7 @@ waits for it.
   the system's configuration.
 - **Diff view:** opened from the tree's menu, with the paths in the panels,
   binary input, and a file on one side only.
-- **Inputs:** Child input encoding preserves explicit `cpio:`, `disk:`,
+- **Inputs:** Child input encoding preserves explicit `cpio:`, `deb:`, `disk:`,
   `erofs:`, `fat:`, `iso:`, `tar:`, `uki:` and `zip:` sides, and a colon and a
   path after an archive, split at the last colon with a file before it, as one
   in the archive's name allows, with or without a prefix, and an `@` and the
@@ -120,23 +120,22 @@ waits for it.
   As `imaginate`, the child detects bare archive files. Directories, `/dev/null`
   and explicit prefixes work as in `binate`. Detection recognises plain and
   gzipped tar, both populated and empty zip archives, and plain and gzipped cpio
-  archives, an initrd containing both, and an MBR disk image. With
-  `mkfs.erofs` installed, the tests cover compressed and uncompressed EROFS
+  archives, an initrd containing both, a Debian package, and an MBR disk image.
+  With `mkfs.erofs` installed, the tests cover compressed and uncompressed EROFS
   images. With `mkfs.vfat` and `mcopy` installed, they cover FAT12 and FAT32
-  images and verify that a disk image with a FAT partition is detected as a
-  disk image. With `xorriso` installed, they detect both regular and hybrid
-  ISO 9660 images. They also verify that a disk image containing an ISO 9660
-  partition is detected as a disk image. An empty tar archive, an MBR without
-  partitions, gzipped text, plain text and a zero-byte input are rejected with
-  a hint to use a prefix. The format probe is capped at 16 MiB, and pipe reads
-  replay the buffered prefix. A skippable zstd frame or zeros
-  past the cap give the cap's error, as an initrd's padding could be longer.
-  Read errors, including ones during gzip detection, are propagated. An xz
-  stream of tar or of text over the dictionary limit fails detection with the
-  limit's error. Within the limit the tar is detected and the text rejected. A
-  damaged zstd block larger than its window is rejected with the hint, and not
-  with the limit's error. The options `-g`, `--cached` and `-C` are refused with
-  a hint to use `agitate`.
+  images and verify that a disk image with a FAT partition is detected as a disk
+  image. With `xorriso` installed, they detect both regular and hybrid ISO 9660
+  images. They also verify that a disk image containing an ISO 9660 partition is
+  detected as a disk image. An empty tar archive, an MBR without partitions,
+  gzipped text, plain text and a zero-byte input are rejected with a hint to use
+  a prefix. The format probe is capped at 16 MiB, and pipe reads replay the
+  buffered prefix. A skippable zstd frame or zeros past the cap give the cap's
+  error, as an initrd's padding could be longer. Read errors, including ones
+  during gzip detection, are propagated. An xz stream of tar or of text over the
+  dictionary limit fails detection with the limit's error. Within the limit the
+  tar is detected and the text rejected. A damaged zstd block larger than its
+  window is rejected with the hint, and not with the limit's error. The options
+  `-g`, `--cached` and `-C` are refused with a hint to use `agitate`.
 - **Descriptors:** directories named by inherited descriptors as `/dev/fd/3`
   and `/dev/fd/4`, which keep their numbers in the child beside the socket.
 - **Colours:** warnings about `BINATE_COLORS` before the screen opens, escaped
@@ -227,6 +226,16 @@ waits for it.
   after a colon, and in a tar archive. Tests reject directories, devices, an
   empty `cpio:` argument, invalid data, zero-byte input, a number past the
   last archive, a selection that isn't one, and an `@` after a tar archive.
+- **Debian packages:** The tests compare a package with the tree that
+  `dpkg-deb -b` packs, with another version of the package, as `imaginate` tells
+  them, and only the control files of both by `DEBIAN` after a colon. They read
+  one in a tar archive after a colon and one from `/dev/fd/3`. With `dpkg-deb`
+  installed, they compare packages that it makes with gzip, xz and zstd with
+  their tree, where the restricted child decompresses them. A popup names a
+  directory that is a conffile, which dpkg is likely to fail on. On a small
+  terminal it scrolls to the last warning about the right side. Tests reject a
+  directory, an empty `deb:` argument, garbage, zero-byte input and a package
+  without a control file.
 - **UKIs:** The tests compare a UKI with the files of its stub and sections,
   initrds left packed, and with a UKI of another command line, and read one from
   `/dev/fd/3`. `imaginate` tells a UKI by its start. Its gzipped initrd, opened
@@ -578,6 +587,33 @@ waits for it.
   times. Selected hard links keep their data even when the entry supplying it
   is excluded. Archive numbers past the last archive, invalid syntax and an
   empty selection are rejected.
+- **formats/deb:** A package reads as the files of its data member, with its
+  control files in `DEBIAN`, uncompressed and compressed with gzip, xz and zstd.
+  Every type of entry keeps its mode, setuid bit, owner, mtime, hard links,
+  symlink target and device number, and names that aren't valid UTF-8 keep their
+  bytes. Directories that the package leaves out record nothing. A `DEBIAN` in
+  the data member gives way to the control files with a warning, which comes
+  before any others, and one further down is shown.
+
+  What dpkg is likely to fail on or may install differently is warned of, for a
+  field of the control file, an entry of either member and a whole member. Past
+  five warnings only their count is shown, which is a lower bound where go-deb
+  leaves some out. A package from a file and from a pipe read the same, with
+  progress reaching its size. Reading stops wherever the source is stopped, as
+  while it is copied, decompressed or its files are stored. Failing to
+  decompress to the temporary file says so.
+
+  Reading rejects zero-byte input, garbage, another ar archive, a truncated
+  package, a missing or damaged control file and one without a version, a hard
+  link to a missing file, a path through a symlink of the package and a data
+  member compressed with bzip2. A zstd block larger than its window is rejected
+  as corrupt in either member. An xz dictionary or zstd window over the
+  dictionary limit fails, saying how to raise it, and one within the limit
+  reads. Without a limit, a zstd window larger than dpkg's reads in either
+  member. Detection recognises a package by the header of
+  its first member, but not one cut within it, another ar archive or a tar
+  archive of a file named `debian-binary`. Fuzzing checks that inputs are
+  detected and read or rejected without a panic, and walks each tree that reads.
 - **formats/uki:** A UKI reads as the stub, its `.sbat`, and the numbered
   sections. Text sections are normalized, a command line one argument per
   line, and other sections are kept as they are, the `.initrd` and `.ucode`

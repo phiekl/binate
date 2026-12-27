@@ -15,6 +15,7 @@ Each side can be one of the following:
 - a directory on disk
 - a git revision, index or work tree
 - a tar or zip archive
+- a Debian package (.deb)
 - a Linux initrd/initramfs cpio archive
 - a unified kernel image (UKI)
 - a GPT/MBR partitioned disk image
@@ -112,6 +113,8 @@ On the `binate` command line, a prefix is used to specify the format:
 
 - `cpio:initrd` reads an initrd as Linux unpacks it at boot, with the same
   compression Linux supports. `cpio:initrd@1` shows only its second archive.
+- `deb:package.deb` reads a Debian package in the layout of `dpkg-deb -R`, with
+  its control files in `DEBIAN`.
 - `disk:disk.img` shows the partitions of a GPT or MBR disk image.
 - `erofs:system.img` reads an EROFS image as Linux mounts it, compressed or not.
 - `fat:esp.img` reads a FAT12, FAT16 or FAT32 image, such as a copy of an EFI
@@ -228,6 +231,13 @@ $ binate uki:/boot/efi/EFI/Linux/old.efi uki:/boot/efi/EFI/Linux/new.efi
 $ imaginate /boot/efi/EFI/Linux/old.efi /boot/efi/EFI/Linux/new.efi
 ```
 
+Compare two versions of a Debian package, or only their control files:
+
+```
+$ binate deb:app_1.0_amd64.deb deb:app_1.1_amd64.deb
+$ binate deb:app_1.0_amd64.deb:DEBIAN deb:app_1.1_amd64.deb:DEBIAN
+```
+
 Compare two EROFS images:
 
 ```
@@ -302,6 +312,7 @@ binate has no TUI library, and builds on these packages:
   library handles deflate and gzip.
 - `pxy.se/go/initrd` reads initrds, including archives compressed with lzo.
 - `pxy.se/go/uki` reads UKIs.
+- `pxy.se/go/deb` reads Debian packages without running dpkg.
 - `pxy.se/go/erofs` reads EROFS images.
 - `pxy.se/go/fatfs` reads FAT file systems.
 - `pxy.se/go/iso9660` reads ISO 9660 images.

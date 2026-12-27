@@ -71,8 +71,8 @@ func formatSize(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// MaxWindow returns the dictionary limit as initrd.Options.MaxWindow
-// takes it.
+// MaxWindow returns the dictionary limit as the MaxWindow of the options
+// of pxy.se/go/initrd and pxy.se/go/deb takes it.
 func MaxWindow() int64 {
 	if dictLimit == 0 {
 		return math.MaxInt64

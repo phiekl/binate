@@ -468,11 +468,12 @@ func TestDetectFormat(t *testing.T) {
 		{"initrd", append(cpioOf(t, dir), gzipped(t, cpioOf(t, dir))...), "cpio", ""},
 		{"gzipped cpio", gzipped(t, cpioOf(t, dir)), "cpio", ""},
 		{"damaged zstd", damaged, "", "archive by its start: give its format"},
+		{"deb", debOf(t, nil, tarOf(t, dir, nil)), "deb", ""},
 		{"disk", disktest.MBR("x"), "disk", ""},
-		{"disk without partitions", disktest.MBR(), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
-		{"tar of nothing", make([]byte, 10240), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive by its start: give its format, as cpio:, disk:, erofs:, fat:, iso:, tar:, uki: or zip: before it"},
-		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
-		{"text", []byte("hello\n"), "", "not a cpio, disk, erofs, fat, iso, tar, uki or zip archive"},
+		{"disk without partitions", disktest.MBR(), "", "not a cpio, deb, disk, erofs, fat, iso, tar, uki or zip archive"},
+		{"tar of nothing", make([]byte, 10240), "", "not a cpio, deb, disk, erofs, fat, iso, tar, uki or zip archive by its start: give its format, as cpio:, deb:, disk:, erofs:, fat:, iso:, tar:, uki: or zip: before it"},
+		{"gzip of text", gzipped(t, []byte("hello\n")), "", "not a cpio, deb, disk, erofs, fat, iso, tar, uki or zip archive"},
+		{"text", []byte("hello\n"), "", "not a cpio, deb, disk, erofs, fat, iso, tar, uki or zip archive"},
 		{"empty", nil, "", "empty, not an archive"},
 	}...) {
 		got, err := detectFormat(func() io.Reader { return bytes.NewReader(tc.data) })
@@ -1766,6 +1767,11 @@ func TestInputsEncode(t *testing.T) {
 	in = gitIn("iso:"+archive, other, false)
 	if in.left.kind != inputArchive || in.left.format != "iso" || in.left.path != archive || in.encode() != "ad,-1,-1" {
 		t.Errorf("iso side: %+v, encoded %q", in.left, in.encode())
+	}
+	// And of deb, as given with deb:.
+	in = gitIn("deb:"+archive, other, false)
+	if in.left.kind != inputArchive || in.left.format != "deb" || in.left.path != archive || in.encode() != "ad,-1,-1" {
+		t.Errorf("deb side: %+v, encoded %q", in.left, in.encode())
 	}
 	// And of disk, as given with disk:.
 	in = gitIn("disk:"+archive, other, false)

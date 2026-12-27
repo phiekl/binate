@@ -40,6 +40,8 @@ tree, or one of the following.
   Append **@**_selection_ to show only the selected archives, numbered from 0.
   For example, **@1** selects the second archive, **@0,2** selects the first
   and third, and **@2-** selects the third and all later archives.
+- **deb:**_file_ selects a Debian package, in the layout that **dpkg-deb -R**
+  extracts, with its control files in **DEBIAN**.
 - **uki:**_file_ selects a unified kernel image, by its stub and sections, with
   its initrds left packed, which **Open** in the menu opens.
 - **erofs:**_file_ selects an EROFS image, as Linux mounts it.
@@ -55,7 +57,7 @@ Each archive format accepts a file or a pipe, as in **tar:<(ssh host tar -C /etc
 -c .)**. A colon and a path after an archive compare a directory or an archive
 in it instead, as in **tar:app-1.0.tar:app-1.0**. Use **imaginate old.tar.gz
 new.zip** to compare archives and images without prefixes. It detects cpio,
-disk, erofs, fat, iso, tar, uki and zip inputs.
+deb, disk, erofs, fat, iso, tar, uki and zip inputs.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **diff**(1) to
 compare individual files.
 

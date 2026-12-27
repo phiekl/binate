@@ -116,7 +116,7 @@ type Root struct {
 	// referred to later, of those read last (see ReferLater).
 	extentBytes int64
 	later       *laterCache
-	// warnings are of what reading left out (see Warn).
+	// warnings are those of reading the archive (see Warn).
 	warnings []string
 	// keepDirs is set where a directory stays, empty too, in place of an
 	// entry of another type (see KeepDirectories).
@@ -143,8 +143,9 @@ func (r *Root) SetUnrecorded(modes, owners bool) {
 	r.noModes, r.noOwners = modes, owners
 }
 
-// Warn records that reading left out part of the archive, said by text,
-// which is shown once the sides are read, made a sentence.
+// Warn records a warning about the archive, as that reading left out part
+// of it, said by text, which is shown once the sides are read, made a
+// sentence.
 func (r *Root) Warn(text string) {
 	r.warnings = append(r.warnings, text)
 }

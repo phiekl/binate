@@ -170,7 +170,7 @@ func TestSingleNameErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{text}, text + ": not a cpio, disk, erofs, fat, iso, tar, uki or zip archive by its start"},
+		{[]string{text}, text + ": not a cpio, deb, disk, erofs, fat, iso, tar, uki or zip archive by its start"},
 		{[]string{"/dev/null"}, "/dev/null: nothing to show: give a directory or an archive"},
 		{[]string{dir, dir}, "unexpected argument after path"},
 		{[]string{"-q", dir}, "--quick as spectate"},

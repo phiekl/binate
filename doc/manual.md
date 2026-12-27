@@ -35,6 +35,7 @@ anything. The man page,
 - [Tar archives](#tar-archives)
 - [Zip archives](#zip-archives)
 - [Cpio archives and initrds](#cpio-archives-and-initrds)
+- [Debian packages](#debian-packages)
 - [Unified kernel images](#unified-kernel-images)
 - [EROFS images](#erofs-images)
 - [Disk images](#disk-images)
@@ -67,8 +68,8 @@ or **git diff** to compare individual files.
 appears as added or removed. Any path to the null device works, including a
 symlink. Only one side can be the null device.
 
-Use **cpio:**, **disk:**, **erofs:**, **fat:**, **iso:**, **tar:**, **uki:** or
-**zip:** to identify a file, FIFO or process substitution such as
+Use **cpio:**, **deb:**, **disk:**, **erofs:**, **fat:**, **iso:**, **tar:**,
+**uki:** or **zip:** to identify a file, FIFO or process substitution such as
 **<(**_command_**)** as an archive.
 [Imaginate](#imaginate) also accepts these inputs without a prefix. Other
 devices and sockets are refused without opening them.
@@ -103,21 +104,21 @@ Without **-g**, an argument starting with a backend's name and a colon, as
 **git:~/src/app@main** or **tar:old.tar**, is a side read by that backend
 instead of a path. The name is a letter followed by letters, digits, **+**,
 **-** and **.**, as a URL's scheme is. The backends are **git**, **cpio**,
-**disk**, **erofs**, **fat**, **iso**, **tar**, **uki** and **zip**, and any
-other name is an error.
+**deb**, **disk**, **erofs**, **fat**, **iso**, **tar**, **uki** and **zip**,
+and any other name is an error.
 **imaginate** treats **app-1.0.tar:app-1.0** as a path inside **app-1.0.tar**
 when that archive exists and the full argument doesn't name an existing path.
 For a literal path with a colon, use a leading **./**, as in **./notes:old**. A
 revision of the current repository, as **HEAD:src**, takes **-g**. With
 **git:**, the rest names a repository's directory and, after an **@**, a
 revision, its work tree or its index (see [Other
-repositories](#other-repositories)). With **cpio:**, **disk:**, **erofs:**,
-**fat:**, **iso:**, **tar:**, **uki:** or **zip:**, it names a file or pipe
-holding an archive of that format (see [Tar archives](#tar-archives), [Zip
-archives](#zip-archives), [Cpio archives and
-initrds](#cpio-archives-and-initrds), [Unified kernel
-images](#unified-kernel-images), [EROFS images](#erofs-images), [Disk
-images](#disk-images), [FAT file systems](#fat-file-systems) and [ISO 9660
+repositories](#other-repositories)). With **cpio:**, **deb:**, **disk:**,
+**erofs:**, **fat:**, **iso:**, **tar:**, **uki:** or **zip:**, it names a file
+or pipe holding an archive of that format (see [Tar archives](#tar-archives),
+[Zip archives](#zip-archives), [Cpio archives and
+initrds](#cpio-archives-and-initrds), [Debian packages](#debian-packages),
+[Unified kernel images](#unified-kernel-images), [EROFS images](#erofs-images),
+[Disk images](#disk-images), [FAT file systems](#fat-file-systems) and [ISO 9660
 images](#iso-9660-images)). Either side can use any of these prefixes, a
 directory path or **/dev/null**.
 
@@ -662,12 +663,12 @@ frees the file when **binate** exits. For a large archive, consider a different
 A stream compressed with xz, lzma or zstd declares the dictionary, or window,
 that decompressing it needs, and **binate** may keep up to that much in memory
 as it reads. A stream that declares more than 128 MiB fails to read, as the
-**zstd** command refuses one. Every preset of **xz** and every level of
-**zstd** stays within that. **BINATE_DICT_LIMIT** sets another limit (see
+**zstd** command refuses one. Every preset of **xz** and every level of **zstd**
+stays within that. **BINATE_DICT_LIMIT** sets another limit (see
 [Environment](#environment)). This applies to tar, zip and cpio archives,
-initrds included. For a zip entry compressed with lzma, **binate** applies the
-limit to the smaller of the declared dictionary size and the entry's
-uncompressed size.
+initrds included, and to Debian packages. For a zip entry compressed with lzma,
+**binate** applies the limit to the smaller of the declared dictionary size and
+the entry's uncompressed size.
 
 A read error opens a box titled **Unable to read the left side** or **Unable to
 read the right side**. Pressing any key that doesn't scroll the box (see
@@ -856,6 +857,59 @@ an odc archive that stops unpacking.
 
 Every cpio entry records its mode, numeric owner and mtime to the second. When
 comparing an archive with disk, **binate** compares mtimes by their seconds.
+
+## Debian packages
+
+Use **deb:**_file_, as in **deb:app_1.0_amd64.deb**, to compare a Debian binary
+package from a file or a pipe. The same input combinations are available as for
+[tar archives](#tar-archives). **binate** shows the layout that **dpkg-deb -R**
+extracts and **dpkg-deb -b** packs. The files of the package are where dpkg
+installs them, and its control files, such as **control** and **postinst**, are
+in the directory **DEBIAN**. Give **DEBIAN** after the package and a colon, as
+in **deb:app_1.0_amd64.deb:DEBIAN**, to compare only the control files. A
+package that installs a **DEBIAN** of its own is shown without it, with a
+warning. **dpkg-deb -R** fails on such a package.
+
+**binate** reads packages with **pxy.se/go/deb**, which follows dpkg and doesn't
+run it. Members can be uncompressed or compressed with gzip, xz or zstd. The
+compressed files are decompressed into the unnamed temporary file in **TMPDIR**
+that holds the files' contents, and the space of the decompressed archive is
+freed once the files are copied, where the filesystem supports it. A pipe is
+copied there first, as for a zip archive.
+
+Every entry has the mode, owner and mtime that the package records, to the
+second. A directory that the package leaves out is shown with **—** for them.
+The owners' names are the recorded ones, but owners are compared by number, and
+a package compared with an installed system can differ in the numbers of
+dynamically created users.
+
+A popup shows up to five warnings for each package about what dpkg is likely to
+fail on or may install differently from what is shown, and the number of
+additional warnings. An example is a file in a directory that the package leaves
+out, as dpkg fails on it unless the system has that directory. A control file
+without an **Architecture** gives a warning too, and so does a field that dpkg
+reads in another way. Files that the maintainer scripts create aren't shown, and
+those that they change are shown as the package has them.
+
+Reading fails for a package that dpkg has a reason to reject, such as one with a
+hard link to a missing file, or one whose control file is missing, damaged or
+without a **Package** or **Version**. **binate** doesn't notice everything that
+dpkg refuses. A package with a wrong value in a field, such as a **Version**
+with a space in it, or with a mistake in its **triggers** file is shown without
+a warning.
+
+Reading also fails for some packages that dpkg reads:
+
+- packages in the old format of **deb-old**(5)
+- packages whose data member is compressed with bzip2 or lzma, which dpkg calls
+  obsolete
+- packages with an entry whose path goes through a symlink of the package
+  itself, as what dpkg installs then depends on the system
+- packages whose control member has a pax header, a symlink that leads out of
+  the member or an entry whose path goes through a symlink
+
+The compatibility document of **pxy.se/go/deb** describes these and the rarer
+ones. With **-g**, an argument beginning **deb:** is a git revision expression.
 
 ## Unified kernel images
 
@@ -1095,13 +1149,14 @@ With **-g**, an argument beginning **iso:** is a git revision expression.
 
 ## Imaginate
 
-The **imaginate** symlink accepts cpio, disk, erofs, fat, iso, tar, uki and zip
-inputs as bare files or pipes, as in **imaginate old.tar.gz new.zip** or
+The **imaginate** symlink accepts cpio, deb, disk, erofs, fat, iso, tar, uki and
+zip inputs as bare files or pipes, as in **imaginate old.tar.gz new.zip** or
 **imaginate /boot/initrd.img-6.1 /boot/initrd.img-6.6**. It looks for a cpio or
 tar header after decompressing the start if necessary, using up to 16 MiB of
 input. A cpio header may follow zeros, as Linux skips them, and must be a whole
 header of the newc, crc or odc format. A tar archive of a file named as a cpio
-header's start isn't taken for one. It detects an EROFS image by the magic
+header's start isn't taken for one. It detects a Debian package by an ar archive
+whose first member is **debian-binary**. It detects an EROFS image by the magic
 number of its super block, 1024 bytes in, and a block size Linux takes. It
 detects zip from an opening entry, a single-part split marker or the end record
 of an empty zip or zip64 archive. It detects a UKI from its PE headers in the
@@ -1134,9 +1189,9 @@ runs on the loading screen so both sides can read concurrently. The header
 uses a generic archive label until the pipe's format is known. Errors while
 detecting a pipe appear in the same popup as archive read errors.
 
-Directories, **/dev/null** and explicit **cpio:**, **disk:**, **erofs:**,
-**fat:**, **iso:**, **tar:**, **uki:**, **zip:** and **git:** inputs work as
-they do with **binate**.
+Directories, **/dev/null** and explicit **cpio:**, **deb:**, **disk:**,
+**erofs:**, **fat:**, **iso:**, **tar:**, **uki:**, **zip:** and **git:** inputs
+work as they do with **binate**.
 **imaginate** rejects **-g**, **--cached** and **-C**. Use **agitate** or
 **binate -g** for those options.
 

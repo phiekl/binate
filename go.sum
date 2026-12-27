@@ -10,6 +10,8 @@ kernel.org/pub/linux/libs/security/libcap/psx v1.2.78 h1:PC3yNs51cX5LZ7U57a7xiel
 kernel.org/pub/linux/libs/security/libcap/psx v1.2.78/go.mod h1:+l6Ee2F59XiJ2I6WR5ObpC1utCQJZ/VLsEbQCD8RG24=
 pxy.se/go/compress v0.1.0 h1:Hl1v3wPHXKScfjXj22l2DziPO7W4k9MMIv8H2o0z2Xo=
 pxy.se/go/compress v0.1.0/go.mod h1:1HR4hOdtInjYAm30v6+5gCuFZZDSmbzJ669m3YSvxQo=
+pxy.se/go/deb v0.1.0 h1:ImJ29fXumhh4uBg/3rEv2eVVqmlsrcUurp3QnAQmQFE=
+pxy.se/go/deb v0.1.0/go.mod h1:l5pPNd1mQghPrIc3LNUcL4t/2YHi0/4dDa4wbg8tIjg=
 pxy.se/go/diskpart v0.1.0 h1:UbqD7P2h+R0bOg4vDvcZcoa+K8mMQeffFoWYVRafA7M=
 pxy.se/go/diskpart v0.1.0/go.mod h1:cug3Vq8BAJhhWVlMUeZDSvnHiY8f7EYxqPUuTRFeF3o=
 pxy.se/go/erofs v0.2.1 h1:oiuzwcYrnmsQzaJAQx5JrynaHPFTjXC0Hxat9XnSlJY=
