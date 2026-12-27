@@ -1065,6 +1065,36 @@ func TestScratch(t *testing.T) {
 	}
 }
 
+// stoppable is a source that is stopped once err is set.
+type stoppable struct {
+	io.Reader
+	err error
+}
+
+func (s *stoppable) Stopped() error { return s.err }
+
+// TestScratchStopped checks that decompressing to scratch space ends once
+// the source is stopped, as little that is read of it can decompress to a
+// lot.
+func TestScratchStopped(t *testing.T) {
+	r := newRoot(t, nil)
+	src := &stoppable{Reader: strings.NewReader("archive")}
+	if _, _, err := r.ReaderAt(src, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := r.Scratch()
+	if _, err := io.WriteString(s, "before"); err != nil {
+		t.Fatal(err)
+	}
+	src.err = errors.New("stopped")
+	if n, err := io.WriteString(s, "after"); n != 0 || !errors.Is(err, src.err) {
+		t.Errorf("stopped: wrote %d bytes, %v", n, err)
+	}
+	if b, err := io.ReadAll(io.NewSectionReader(s, 0, 100)); err != nil || string(b) != "before" {
+		t.Errorf("holds %q, %v", b, err)
+	}
+}
+
 // TestScratchOrder checks that space written out of order, over another's,
 // fails rather than overwriting it.
 func TestScratchOrder(t *testing.T) {

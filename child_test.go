@@ -173,6 +173,106 @@ func TestOpenStreamStopped(t *testing.T) {
 	}
 }
 
+// TestReadArchiveStopped checks that the archive of a side stops being read
+// as the other side fails, from a file and from a pipe, also where all that
+// is left to read of it is in the temporary file, which closing its file
+// doesn't stop.
+func TestReadArchiveStopped(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"a": "first", "b": "second"})
+	for format, data := range map[string][]byte{"cpio": gzipped(t, cpioOf(t, dir)), "zip": zipOf(t, dir, nil)} {
+		path := filepath.Join(t.TempDir(), "archive")
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, pipe := range []bool{false, true} {
+			for _, stopped := range []bool{false, true} {
+				f, err := os.Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				size := int64(len(data))
+				if pipe {
+					_ = f.Close()
+					var w *os.File
+					if f, w, err = os.Pipe(); err != nil {
+						t.Fatal(err)
+					}
+					// It fits the pipe's buffer.
+					if _, err := w.Write(data); err != nil {
+						t.Fatal(err)
+					}
+					_ = w.Close()
+					size = -1
+				}
+				blob, err := archive.NewBlob(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := &child{archives: [2]*os.File{f}, blobs: [2]*os.File{blob}, sizes: [2]int64{size}, stops: [2]chan struct{}{make(chan struct{})}}
+				if stopped {
+					close(c.stops[0])
+				}
+				_, err = c.readArchive(0, input{path: path, kind: inputArchive, format: format, at: -1})
+				if stopped != errors.Is(err, errStopped) || !stopped && err != nil {
+					t.Errorf("%s, pipe %t, stopped %t: %v", format, pipe, stopped, err)
+				}
+				_ = blob.Close()
+			}
+		}
+	}
+}
+
+// TestReadArchiveGrown checks that a file that grew since it was opened, as
+// while the other side was read, is read to its end.
+func TestReadArchiveGrown(t *testing.T) {
+	dir := writeFiles(t, map[string]string{"a": "first", "b": "second", "c": "third"})
+	tarData := tarOf(t, dir, nil)
+	// Cut after an entry, a tar archive reads without an error.
+	for format, tc := range map[string]struct {
+		data []byte
+		size int
+	}{"tar": {tarData, bytes.Index(tarData, []byte("second")) + 512}, "zip": {zipOf(t, dir, nil), 100}} {
+		path := filepath.Join(t.TempDir(), "archive")
+		if err := os.WriteFile(path, tc.data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blob, err := archive.NewBlob(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = blob.Close() })
+		c := &child{archives: [2]*os.File{f}, blobs: [2]*os.File{blob}, sizes: [2]int64{int64(tc.size)}, stops: [2]chan struct{}{make(chan struct{})}}
+		if _, err := c.readArchive(0, input{path: path, kind: inputArchive, format: format, at: -1}); err != nil {
+			t.Errorf("%s: %v", format, err)
+			continue
+		}
+		if _, err := c.read[0].Entry("c", false); err != nil {
+			t.Errorf("%s: c: %v", format, err)
+		}
+	}
+}
+
+// TestStopFileGrows checks that a file that grows while it is read from
+// start to end is read to its new end.
+func TestStopFileGrows(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	src := stopFile{&stopSection{SectionReader: io.NewSectionReader(f, 0, 0), ra: f, file: f}}
+	if _, err := f.WriteAt([]byte("added"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(src); err != nil || string(b) != "added" {
+		t.Errorf("read %q, %v", b, err)
+	}
+}
+
 // testZip returns a zip archive of two stored files, a and b, of 64 KiB
 // each, and where the second's local header is.
 func testZip(t *testing.T) ([]byte, int64) {

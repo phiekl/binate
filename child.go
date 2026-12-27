@@ -99,8 +99,9 @@ type child struct {
 	// innerSizes the sizes of those begun.
 	innerProgress [2]archive.Progress
 	innerSizes    [2]atomic.Int64
-	// stops stop reading the archives in each, closed when the other side
-	// fails, as closing its file stops only reading the archive itself.
+	// stops stop reading each side, closed when the other side fails, as
+	// closing its file doesn't stop reading what was copied from it to the
+	// temporary file, or the archives in it.
 	stops [2]chan struct{}
 	read  [2]*archive.Root
 	// warnings are what reading each side's archives left out, each
@@ -774,7 +775,7 @@ func readerAt(f source.File) (io.ReaderAt, int64, bool) {
 }
 
 // errStopped is the error of reading an archive opened in the tree once
-// that is canceled.
+// that is canceled, or that of a side once the other side fails.
 var errStopped = errors.New("canceled")
 
 // stopReader reads r until stop is closed. A format that copies it to read
@@ -852,6 +853,20 @@ func (s *stopSection) Stopped() error {
 	}
 }
 
+// stopFile is the file of a side's archive. Read reads file itself, beyond
+// the section too, for a format read from start to end, as tar, to have what
+// is added to the file meanwhile.
+type stopFile struct {
+	*stopSection
+}
+
+func (s stopFile) Read(b []byte) (int, error) {
+	if err := s.Stopped(); err != nil {
+		return 0, err
+	}
+	return s.file.Read(b)
+}
+
 // detectFiles tells the formats of the archives given without them that
 // are files, restricted, as telling one decompresses its start, and
 // before the screen is taken, as reading a file's start never waits for a
@@ -910,7 +925,7 @@ func detectArchive(f *os.File, src io.Reader, size int64) (string, []byte, error
 // if one is a pipe, as one program may write all of either before the
 // other, and else one after the other, as a disk reads one file at a time
 // fastest. The first to fail stops the other, by closing its file and
-// stopping what is read in it, and its error is given.
+// its channel of stops, and its error is given.
 func (c *child) readArchives() error {
 	sides := c.in.sides()
 	c.stops = [2]chan struct{}{make(chan struct{}), make(chan struct{})}
@@ -965,9 +980,13 @@ func (c *child) readArchive(i int, side input) (input, error) {
 		_ = f.Close()
 		c.done[i].Store(true)
 	}()
-	var src io.Reader = f
-	if c.sizes[i] < 0 {
-		src = files.PipeReader(f)
+	var src io.Reader
+	// The size is that of now, as the file may have grown since it was
+	// opened, while the other side was read.
+	if ra, size, ok := readerAt(f); ok {
+		src = stopFile{&stopSection{SectionReader: io.NewSectionReader(ra, 0, size), stop: c.stops[i], ra: ra, file: f}}
+	} else {
+		src = &stopReader{r: files.PipeReader(f), stop: c.stops[i]}
 	}
 	if side.format == "" {
 		// A pipe's, told only as it is read.
@@ -979,7 +998,7 @@ func (c *child) readArchive(i int, side input) (input, error) {
 	cli.Debug(c.log, cli.LevelDebug1, "reading the archive", "path", side.path, "temp", c.blobs[i].Name())
 	r := src
 	if c.heads[i] != nil {
-		r = io.MultiReader(bytes.NewReader(c.heads[i]), src)
+		r = &stopReader{r: io.MultiReader(bytes.NewReader(c.heads[i]), src), stop: c.stops[i]}
 	}
 	read, err := reader(side.format, side.set)
 	if err != nil {

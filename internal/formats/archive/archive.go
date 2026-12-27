@@ -249,8 +249,9 @@ func (s *stoppedAt) ReadAt(b []byte, off int64) (int, error) {
 // Scratch returns space in the blob to write from its start and read from,
 // as a compressed part of an archive is decompressed to, after the archive
 // copied there (see ReaderAt) and the space of Scratch before. One is
-// written at a time, and before any file is stored. Finish frees their
-// space with the archive's.
+// written at a time, before any file is stored, and until the archive's
+// source is stopped (see Stopped). Finish frees their space with the
+// archive's.
 func (r *Root) Scratch() *Scratch {
 	return &Scratch{r: r, start: r.off}
 }
@@ -262,6 +263,10 @@ type Scratch struct {
 }
 
 func (s *Scratch) Write(b []byte) (int, error) {
+	// A decompressor can write gigabytes for one read of the archive.
+	if err := s.r.Stopped(); err != nil {
+		return 0, err
+	}
 	// Else it would overwrite another's space, or stored files.
 	if s.r.stored || s.r.off != s.start+s.size {
 		return 0, errOrder
